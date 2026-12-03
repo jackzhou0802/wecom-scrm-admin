@@ -1,0 +1,25 @@
+W10 T1 工程师自测报告（dialect=sqlite）| PASS 22 | FAIL 0 | SKIP 1
+
+[PASS] U1 连接来源解析 —— source=env
+[PASS] U2/U3 build_engine_from_config MySQL 参数 —— pool=7/overflow=20/pre_ping/recycle=3600/utf8mb4
+[PASS] U2 build_engine_from_config sqlite 路径
+[PASS] U2 密码特殊字符 URL 转义 + 信封加解密往返
+[PASS] U1 表配置读取防御（无表/无启用 → None 不崩溃）
+[PASS] N1 三处路由零 nullslast 残留
+[PASS] N1 is_(None) 前置排序 = NULLS LAST 行为等价 —— order=300,200,100,NULL
+[PASS] E1 配置列表 + 生效来源标注 —— source=env
+[PASS] E1 缺参校验 400（host/username/密码）
+[PASS] E1 新建 sqlite 配置（自动测连通过） —— id=1
+[PASS] E1 新建 mysql 配置（测连失败但保存，密码脱敏） —— id=2
+[PASS] E1 重名配置 400
+[PASS] E1 更新配置（留空密码保留原密文）
+[PASS] E2 sqlite 测连成功 —— elapsed=4ms
+[PASS] E2 mysql 不可达测连失败（脱敏消息）
+[PASS] E2 不存在配置 404 防探测
+[PASS] E3 测连失败配置启用被拦截 400
+[PASS] E3 启用成功 + effective_after_restart 标记
+[PASS] E3 停用成功
+[PASS] E4 未登录 401
+[PASS] E4 非 admin（viewer）403
+[PASS] E4 审计动作落表 —— dbconfig_activate,dbconfig_disable,dbconfig_save,dbconfig_test
+[SKIP] M1 MySQL 专项 —— 默认 sqlite 模式跳过（env 注入 DSN 时执行）

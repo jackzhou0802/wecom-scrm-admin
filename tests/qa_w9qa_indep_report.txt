@@ -1,0 +1,13 @@
+[PASS] N1 权限矩阵：transfer 五端点 + 活码的角色收敛
+[PASS] N2 待分配池：zhaoliu 3 客户+2 群 + SUB/SELF 行级为空
+[PASS] N3 活码 CRUD：mock 参数/type=1 截取/未入库提示/软删回显/重复删 400
+[PASS] N4 混合 0/81051/本地拦截 → 200；三态 released/reactivated/rewritten 查库
+[PASS] N5 在职转接：400 错用/81054 前置拦截/成功 released/批级失败 502
+[PASS] N6 群转移：failed_chat_list 语义/本地拦截不出站/owner 改写/W6 行级翻转
+[PASS] N7 执行双覆盖：只覆盖移交方/只覆盖接替方均 403 且不出站
+[PASS] N8 记录行级对角线：admin 8 条（G3 两次尝试两行）/ SUB 7 / SELF 2 / DEPT 2
+[PASS] N9 交叉抽测：E1 跟进人变化 + E3 改写后对 SUB 404 + 行级收敛
+[PASS] N10 FE：分配/活码页面与 JS 钩子关键元素
+[PASS] N11 SEC：日志无 contact/app secret 与 access_token 明文
+
+总计 11：PASS 11 / FAIL 0

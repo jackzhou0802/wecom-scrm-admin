@@ -1,0 +1,13 @@
+W10 T3 增量同步自测报告（dialect=mysql）| PASS 11 | FAIL 0 | SKIP 0
+
+[PASS] D1a 首轮全量新增：3 客户 / 4 关系落库，任务 success —— batch=1
+[PASS] D1b 三态 diff：新增落库 / 解除软删+客户软失效 / 未变化 sync_time 不刷新 —— batch=1（仅 A）
+[PASS] D3 幂等重跑：零 batch 调用 + 全部 sync_time 不刷新 —— 无变化零写库
+[PASS] D2 失败豁免：C 名下不解除（防误删），B 正常解除，任务 partial —— batch=0
+[PASS] D4 调度挂载：cron 03:00/05:00 + delta interval（env 可调/显式覆盖/幂等） —— jobs=['sync_contact_full', 'sync_customer_delta', 'sync_stat_daily']
+[PASS] E1 触发未登录 401
+[PASS] E1 viewer 触发 403
+[PASS] E1 无配置触发 400
+[PASS] E1 latest 无记录 404
+[PASS] E2 互斥 409：init running → delta 拒绝
+[PASS] E2 互斥 409：delta running → init 拒绝

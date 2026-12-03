@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录 · 企微 SCRM 管理系统</title>
+<!-- ============================================================
+     登录页（W2）· SCRM Admin Light 视觉体系（主色 #0E7490（磐青 Stone Teal））
+     原生 JS + fetch 零依赖；token 存 sessionStorage（不落 localStorage）
+     ============================================================ -->
+<style>
+:root{
+  --primary:#0E7490; --primary-hover:#1791B2; --primary-active:#0B5A70;
+  --primary-light-8:#A9DCE8; --primary-light-9:#E8F7FB;
+  --success:#1EA35F; --success-bg:#ECFBF3; --success-border:#A6E8C6;
+  --danger:#E5484D;  --danger-bg:#FDEDEE;  --danger-border:#F7B8BA;
+  --border-control:#D3D8DF;
+  --page-bg:#F5F6F8; --fill-header:#F7F8FA;
+  --text-1:#26282C; --text-2:#595F66; --text-3:#8A9099; --placeholder:#B8BEC7;
+  --border-1:#D3D8DF; --border-2:#E2E6EB; --border-3:#EDF0F3;
+  --radius:8px; --control-h:32px;
+  --radius-card:12px; --radius-lg:16px; --radius-tag:6px; --primary-ring:rgba(14,116,144,.12);
+  --shadow-1:0 1px 2px rgba(23,28,35,.04),0 2px 8px rgba(23,28,35,.05);
+  --shadow-2:0 2px 4px rgba(23,28,35,.05),0 6px 16px rgba(23,28,35,.08);
+  --shadow-3:0 4px 8px rgba(23,28,35,.06),0 12px 32px rgba(23,28,35,.14);
+  --font-family:-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:var(--font-family);font-size:13px;color:var(--text-1);background:var(--page-bg);
+  display:flex;align-items:center;justify-content:center}
+button{font-family:inherit;cursor:pointer}
+input{font-family:inherit;color:var(--text-1);outline:none;font-size:13px}
+::-webkit-scrollbar{width:6px;height:6px}
+
+.login-card{width:380px;background:#fff;border:1px solid var(--border-2);border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-2);padding:32px 32px 24px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.brand .dot{width:34px;height:34px;border-radius:8px;background:var(--primary);color:#fff;
+  display:inline-flex;align-items:center;justify-content:center;font-size:17px;font-weight:600}
+.brand h1{font-size:18px;font-weight:600;color:var(--text-1)}
+.subtitle{font-size:12px;color:var(--text-3);margin-bottom:24px}
+
+.frow{margin-bottom:18px}
+.frow label{display:block;font-size:13px;color:var(--text-2);margin-bottom:6px}
+.inp{width:100%;height:36px;border:1px solid var(--border-control);border-radius:var(--radius);
+  background:#fff;padding:0 10px;font-size:13px;transition:border-color .15s,box-shadow .15s}
+.inp::placeholder{color:var(--placeholder)}
+.inp:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(14,116,144,.12)}
+
+.btn-login{width:100%;height:38px;margin-top:6px;background:var(--primary);border:1px solid var(--primary);
+  color:#fff;border-radius:var(--radius);font-size:14px;display:inline-flex;align-items:center;
+  justify-content:center;gap:6px;transition:background .15s}
+.btn-login:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+.btn-login:active{background:var(--primary-active)}
+.btn-login[disabled]{background:#9CCFDC;border-color:#9CCFDC;cursor:not-allowed}
+.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;
+  border-radius:50%;animation:spin .7s linear infinite;display:none}
+.btn-login.loading .spin{display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.alert{display:none;margin-bottom:16px;padding:8px 12px;border-radius:var(--radius);font-size:13px;line-height:1.6}
+.alert.show{display:block}
+.alert.error{background:var(--danger-bg);border:1px solid var(--danger-border);color:var(--danger)}
+
+.tip{margin-top:16px;text-align:center;font-size:12px;color:var(--text-3);line-height:1.7}
+</style>
+</head>
+<body>
+
+<div class="login-card">
+  <div class="brand"><span class="dot">S</span><h1>企微 SCRM 管理系统</h1></div>
+  <div class="subtitle">企业微信客户运营 · 管理后台登录</div>
+
+  <div class="alert" id="err-box"></div>
+
+  <div class="frow">
+    <label>用户名</label>
+    <input class="inp" id="inp-user" placeholder="请输入用户名" maxlength="64" autocomplete="username" autofocus>
+  </div>
+  <div class="frow">
+    <label>密码</label>
+    <input class="inp" id="inp-pass" type="password" placeholder="请输入密码" maxlength="128" autocomplete="current-password">
+  </div>
+
+  <button class="btn-login" id="btn-login"><span class="spin"></span><span id="btn-text">登 录</span></button>
+
+  <div class="tip">连续失败 5 次将锁定账号 15 分钟<br>初始管理员 admin 的随机密码见服务启动日志</div>
+</div>
+
+<script>
+"use strict";
+function $(id){ return document.getElementById(id); }
+function showError(msg){
+  var box = $("err-box");
+  box.className = "alert error show";
+  box.textContent = msg;
+}
+$("inp-pass").addEventListener("keydown", function(e){ if(e.key === "Enter") doLogin(); });
+$("inp-user").addEventListener("keydown", function(e){ if(e.key === "Enter") $("inp-pass").focus(); });
+$("btn-login").onclick = doLogin;
+
+async function doLogin(){
+  var username = $("inp-user").value.trim();
+  var password = $("inp-pass").value;
+  if(!username || !password){ showError("请输入用户名和密码"); return; }
+
+  var btn = $("btn-login");
+  btn.classList.add("loading"); btn.disabled = true;
+  $("btn-text").textContent = "登录中...";
+  $("err-box").className = "alert";
+
+  try{
+    var r = await fetch("/api/v1/auth/login", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({username: username, password: password})
+    });
+    if(r.status === 423){
+      var err = await r.json();
+      showError(err.detail || "账号已锁定，请稍后再试");
+      return;
+    }
+    if(r.status === 400){
+      showError("用户名或密码错误");
+      return;
+    }
+    if(!r.ok){
+      var e2 = await r.json().catch(function(){ return {}; });
+      showError(e2.detail || ("登录失败（HTTP " + r.status + "）"));
+      return;
+    }
+    var data = await r.json();
+    // token 存 sessionStorage（不落 localStorage，关标签页即失效，缩小泄露面）
+    sessionStorage.setItem("scrm_token", data.token);
+    sessionStorage.setItem("scrm_user", JSON.stringify(data.user));
+    location.replace("index.html");
+  }catch(e){
+    showError("网络异常：" + e.message);
+  }finally{
+    btn.classList.remove("loading"); btn.disabled = false;
+    $("btn-text").textContent = "登 录";
+  }
+}
+</script>
+</body>
+</html>

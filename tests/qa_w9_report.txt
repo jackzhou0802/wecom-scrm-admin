@@ -1,0 +1,32 @@
+[PASS] UNIT-A TransferClient：请求体/逐客户透传/约束不出站/群转移语义
+[PASS] UNIT-A ContactWayClient：normalize 约束 + 四接口路径/请求体
+[PASS] UNIT-B 逐客户 errcode 成功口径（0/81051 done）固化
+[PASS] E2E-1a wecom_member 待分配池 403
+[PASS] E2E-1b viewer/ops_specialist 执行 403 + leader 活码 403
+[PASS] E2E-2a admin 待分配池：zhaoliu 2 客户 + 1 群（本地口径核算）
+[PASS] E2E-2b 行级：SUB/SELF 档待分配池为空
+[PASS] E2E-3a 活码创建：写回企微 + config_id/二维码/JSON 列落库
+[PASS] E2E-3b 活码创建校验 422（user 必填）
+[PASS] E2E-3c 活码修改：写回企微全量 config + 本地同步
+[PASS] E2E-3d 活码详情：企微 get_contact_way 合并回显
+[PASS] E2E-3e 活码删除：写回企微 + 本地软删 + 重复删除 400
+[PASS] E2E-4a 离职分配：逐客户 errcode 如实（成功改写/81052 不变/本地拦截未出站）
+[PASS] E2E-4b 转移记录逐项落库（done/failed + err_code）+ 审计
+[PASS] E2E-4c 幂等重复分配：本地拦截 502（不出站/不落记录）
+[PASS] E2E-4d 释放语义：接替人已有行 → 原行解除保历史
+[PASS] E2E-4e 行级：执行要求可见域同时覆盖移交方与接替方
+[PASS] E2E-5a 离职/在职成员错用端点 400
+[PASS] E2E-5b 在职转接前置校验：接替人非客户联系人本地拦截（不出站）
+[PASS] E2E-5c 在职转接成功：释放语义 + 记录落库
+[PASS] E2E-6 批级失败：整批 errcode 如实逐项透传 + 原关系不变 + 记录落库
+[PASS] E2E-7a 群转移：failed_chat_list 语义成功 + 本地非群主/不存在拦截
+[PASS] E2E-7b failed_chat_list 命中：失败如实 + 群主不变
+[PASS] E2E-8a 记录全量 7 条（customer 5 / group 2；done 4 / failed 3）
+[PASS] E2E-8b 行级矩阵：ALL 7 / SELF 5（lisi→wangwu 不可见）
+[PASS] E2E-8c 审计覆盖：['contactway_create', 'contactway_delete', 'contactway_update', 'customer_transfer', 'transfer_group']
+[PASS] FE-1 客户分配/获客活码页面 + 分配向导/活码弹窗元素齐全
+[PASS] FE-2 W9 JS：模块注册/页面钩子/池/向导/逐项结果/记录/活码齐全
+[PASS] FE-3 CSS：向导 Tab/逐项结果/二维码样式
+[PASS] SEC 服务日志无 secret/token 明文
+
+总计 30：PASS 30 / FAIL 0

@@ -1,0 +1,10 @@
+fastapi==0.165.0  # 2026-12-02 Phase B 安全升级：0.115.6 锁死 starlette<0.42，连带升级以清 starlette 0.41.3 的 14 条已知漏洞；pydantic>=2.9.0 即满足，2.10.4 保留
+starlette==1.6.0  # ≥1.3.1 全清 14 条漏洞；取 fastapi 0.165.0 约束下限（发布配套版本），1.7~1.10 可后续跟进
+uvicorn[standard]==0.34.0
+SQLAlchemy==2.0.36
+httpx==0.28.1
+cryptography==50.0.1
+pydantic==2.10.4
+PyMySQL==1.1.1
+APScheduler==3.11.0
+alembic==1.14.0

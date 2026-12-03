@@ -1,0 +1,9 @@
+W10 T4 QA 独立验证报告（dialect=mysql）| PASS 6 | FAIL 0
+5s 约束实测最大耗时：127ms
+
+[PASS] W5 del_follow_user 与 delta 解除口径交叉：软删/软失效/无关行不动逐项一致
+[PASS] W1 真实并发投递幂等：同 MsgId 8 线程并发 POST → 全 success 且只落一行
+[PASS] W2 验签失败三变体不落表：错签名 / 篡改密文 / 异 corp receive_id
+[PASS] W3 无 MsgId 派生键稳定：同明文重新加密（不同 nonce/ts）二次投递只落一行
+[PASS] W4 replay 状态机全口径：failed/skipped→pending、processed→409、不存在→404
+[PASS] W6 echostr 回显 + 5s 约束实测（最大耗时入报告）

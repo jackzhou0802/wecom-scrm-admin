@@ -1,0 +1,96 @@
+classDiagram
+    class WeComChatArchiveConfig {
+        +int id
+        +str config_name
+        +int publickey_ver
+        +str archive_secret_enc
+        +str rsa_public_key
+        +str rsa_private_key_enc
+        +int status
+    }
+    class WeComChatArchiveMember {
+        +int id
+        +int member_id
+        +str wecom_userid
+        +str scope
+        +int status
+    }
+    class WeComChatArchiveMsg {
+        +int id
+        +str msgid
+        +int publickey_ver
+        +str action
+        +str msg_type
+        +datetime msg_time
+        +str sender_userid
+        +int sender_type
+        +int sender_member_id
+        +int sender_customer_id
+        +str receiver_type
+        +str receiver_id
+        +int receiver_member_id
+        +int receiver_customer_id
+        +str room_id
+        +str tolist
+        +str content_enc
+        +str content_hash
+        +str sdkfileid
+        +str media_url
+    }
+    class WeComChatArchiveCursor {
+        +int id
+        +int seq
+        +datetime last_pull_time
+    }
+    class WeComChatArchiveStatDaily {
+        +int id
+        +date stat_date
+        +str member_userid
+        +int store_dept_id
+        +int msg_total
+        +int chat_total
+        +int text_cnt
+        +int image_cnt
+        +int voice_cnt
+        +int video_cnt
+        +int file_cnt
+        +int link_cnt
+    }
+    class WeComChatArchiveDeadletter {
+        +int id
+        +int seq
+        +str msgid
+        +int publickey_ver
+        +str fail_reason
+        +int retry_cnt
+        +int resolved
+        +str raw_payload
+    }
+    class MsgAuditClient {
+        -int _config_id
+        -str _corp_id
+        -str _archive_secret
+        +async getchatdata(seq, limit) dict
+        +async getmedia(sdkfileid) bytes
+        -async _request(method, path, params, json_body) dict
+        -async _get_token() str
+    }
+    class crypto_archive {
+        +generate_rsa_keypair() tuple
+        +decrypt_random_key(b64, pem) bytes
+        +decrypt_chat_msg(b64, key) str
+        +decrypt_chatdata_item(item, pem) dict
+    }
+    class ChatArchiveRunner {
+        +trigger(operator, trigger_type) int
+        +has_running() bool
+        -_resolve_credentials(db) tuple
+        +run_chatarchive(db, client, task_id) str
+    }
+    WeComChatArchiveConfig ..> crypto_archive : 私钥 PEM 解密后按 publickey_ver 索引
+    ChatArchiveRunner ..> MsgAuditClient : 构建 client(scope=chatarchive)
+    ChatArchiveRunner ..> WeComChatArchiveConfig : 读配置/私钥
+    ChatArchiveRunner ..> WeComChatArchiveCursor : seq 游标读写
+    ChatArchiveRunner ..> WeComChatArchiveMsg : upsert
+    ChatArchiveRunner ..> WeComChatArchiveDeadletter : 单条失败落死信
+    ChatArchiveRunner ..> WeComChatArchiveStatDaily : finally 聚合

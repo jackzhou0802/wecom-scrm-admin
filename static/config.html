@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>企微接入配置 · 企微 SCRM 管理系统</title>
+<!-- ============================================================
+     企微接入配置页（阶段一垂直切片）
+     视觉基准：SCRM Admin Light 设计令牌（主色 #0E7490（磐青 Stone Teal），对齐交互原型 pg-sys-config）
+     零依赖单文件：原生 JS + fetch，桌面端 Chrome
+     ============================================================ -->
+<style>
+:root{
+  --primary:#0E7490; --primary-hover:#1791B2; --primary-active:#0B5A70;
+  --primary-light-8:#A9DCE8; --primary-light-9:#E8F7FB;
+  --success:#1EA35F; --success-bg:#ECFBF3; --success-border:#A6E8C6;
+  --warning:#D97706; --warning-bg:#FEF6E7; --warning-border:#F5DFA6;
+  --danger:#E5484D;  --danger-bg:#FDEDEE;  --danger-border:#F7B8BA;
+  --border-control:#D3D8DF;
+  --page-bg:#F5F6F8; --fill-header:#F7F8FA;
+  --text-1:#26282C; --text-2:#595F66; --text-3:#8A9099; --placeholder:#B8BEC7;
+  --border-1:#D3D8DF; --border-2:#E2E6EB; --border-3:#EDF0F3;
+  --radius:8px; --control-h:32px; --row-h:40px;
+  --radius-card:12px; --radius-lg:16px; --radius-tag:6px; --primary-ring:rgba(14,116,144,.12);
+  --shadow-1:0 1px 2px rgba(23,28,35,.04),0 2px 8px rgba(23,28,35,.05);
+  --shadow-2:0 2px 4px rgba(23,28,35,.05),0 6px 16px rgba(23,28,35,.08);
+  --shadow-3:0 4px 8px rgba(23,28,35,.06),0 12px 32px rgba(23,28,35,.14);
+  --font-family:-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--font-family);font-size:13px;color:var(--text-1);background:var(--page-bg)}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit;color:var(--text-1);outline:none;font-size:13px}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:var(--placeholder);border-radius:3px}
+
+/* ---- 顶部标题栏 ---- */
+#topbar{height:50px;background:#fff;border-bottom:1px solid var(--border-2);display:flex;align-items:center;justify-content:space-between;padding:0 24px;position:sticky;top:0;z-index:10}
+.brand{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}
+.brand .dot{width:22px;height:22px;border-radius:4px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.brand small{font-weight:400;color:var(--text-3);font-size:12px;margin-left:6px}
+.env-chip{font-size:12px;color:var(--text-3)}
+
+/* ---- 内容区与卡片 ---- */
+#content{max-width:860px;margin:0 auto;padding:20px 16px 40px}
+.card{background:#fff;border:1px solid var(--border-2);border-radius:var(--radius-card);padding:16px 20px;margin-bottom:16px;box-shadow:var(--shadow-1)}
+.card-title{font-size:14px;font-weight:600;color:var(--text-1);margin-bottom:16px}
+.card-title::before{content:"";display:inline-block;width:4px;height:14px;border-radius:2px;background:var(--primary);margin-right:8px;vertical-align:-2px}
+.card-title small{font-size:12px;font-weight:400;color:var(--text-3);margin-left:8px}
+
+/* ---- 表单 ---- */
+.frow{display:flex;align-items:flex-start;margin-bottom:16px}
+.frow>label{width:130px;flex:none;text-align:right;padding-right:12px;line-height:32px;font-size:13px;color:var(--text-2)}
+.frow>label.req::before{content:"*";color:var(--danger);margin-right:4px}
+.fctl{flex:1;min-width:0}
+.inp{height:var(--control-h);border:1px solid var(--border-control);border-radius:var(--radius);background:#fff;padding:0 8px;font-size:13px;width:100%;max-width:420px;transition:border-color .15s,box-shadow .15s}
+.inp::placeholder{color:var(--placeholder)}
+.inp:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(14,116,144,.12)}
+.inp.err{border-color:var(--danger)}
+.tip{font-size:12px;color:var(--text-3);margin-top:4px;line-height:1.6}
+.secret-wrap{position:relative;max-width:420px}
+.secret-wrap .inp{padding-right:34px}
+.eye{position:absolute;right:6px;top:4px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--text-3);background:none;border:none;border-radius:3px}
+.eye:hover{color:var(--text-2);background:var(--fill-header)}
+.eye svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---- 按钮 ---- */
+.btn{height:var(--control-h);padding:0 15px;font-size:14px;border-radius:var(--radius);border:1px solid var(--border-control);background:#fff;color:var(--text-2);display:inline-flex;align-items:center;gap:5px;justify-content:center;transition:all .15s;white-space:nowrap}
+.btn:hover{color:var(--primary);border-color:var(--primary-hover);background:var(--primary-light-9)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.btn[disabled]{background:var(--page-bg);border-color:var(--border-2);color:var(--placeholder);cursor:not-allowed}
+.btn .spin{width:13px;height:13px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:none}
+.btn.loading .spin{display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* ---- 提示条 / 测试结果 ---- */
+.alert{padding:8px 12px;border-radius:var(--radius);font-size:13px;line-height:1.6;display:none;max-width:560px}
+.alert.show{display:block;margin-top:14px}
+.alert.success{background:var(--success-bg);border:1px solid var(--success-border);color:var(--success)}
+.alert.error{background:var(--danger-bg);border:1px solid var(--danger-border);color:var(--danger)}
+.alert.info{background:var(--primary-light-9);border:1px solid var(--primary-light-8);color:var(--text-2)}
+.conn-box{margin-top:14px;display:none}
+.conn-box.show{display:block}
+.conn-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--border-3);border-radius:var(--radius);margin-bottom:8px;background:var(--fill-header);max-width:560px}
+.conn-item .st{flex:none;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#fff}
+.conn-item .st.ok{background:var(--success)}
+.conn-item .st.bad{background:var(--danger)}
+.conn-item .st.skip{background:var(--text-3)}
+.conn-item .nm{font-weight:600;width:110px}
+.conn-item .msg{flex:1;color:var(--text-2);font-size:12px}
+.conn-item .ms{flex:none;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
+.conn-total{font-size:12px;color:var(--text-3);margin-top:4px}
+
+/* ---- 表格 ---- */
+.tbl-wrap{overflow:auto;border:1px solid var(--border-3);border-radius:var(--radius)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{background:var(--fill-header);color:var(--text-1);font-weight:600;height:40px;padding:0 12px;text-align:left;border-bottom:1px solid var(--border-3);white-space:nowrap}
+.tbl td{height:40px;padding:0 12px;border-bottom:1px solid var(--border-3);color:var(--text-1);white-space:nowrap}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr:hover td{background:var(--fill-header)}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:2px;font-size:12px}
+.tag.success{background:var(--success-bg);border:1px solid var(--success-border);color:var(--success)}
+.tag.warning{background:var(--warning-bg);border:1px solid var(--warning-border);color:var(--warning)}
+.tag.danger{background:var(--danger-bg);border:1px solid var(--danger-border);color:var(--danger)}
+.tag.neutral{background:#F2F4F6;border:1px solid var(--border-2);color:var(--text-3)}
+.empty{text-align:center;color:var(--text-3);padding:24px 0}
+
+/* ---- 分页 ---- */
+.pager{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--text-3)}
+.pg-btn{min-width:26px;height:26px;border:1px solid var(--border-control);background:#fff;border-radius:3px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center}
+.pg-btn.cur{background:var(--primary);border-color:var(--primary);color:#fff}
+.pg-btn[disabled]{color:var(--placeholder);cursor:not-allowed}
+
+/* ---- 确认弹窗 ---- */
+.mask{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;align-items:center;justify-content:center}
+.mask.show{display:flex}
+.modal{width:420px;background:#fff;border-radius:6px;box-shadow:0 3px 12px rgba(0,21,41,.15)}
+.m-hd{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--border-3);font-size:15px;font-weight:600}
+.m-x{background:none;border:none;color:var(--text-3);font-size:18px;line-height:1}
+.m-x:hover{color:var(--danger)}
+.m-bd{padding:18px 20px;color:var(--text-2);line-height:1.8;font-size:13px}
+.m-ft{padding:12px 20px 16px;display:flex;justify-content:flex-end;gap:8px}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div class="brand"><span class="dot">S</span>企微 SCRM 管理系统<small>系统管理 / 企微接入配置</small></div>
+  <div class="env-chip">阶段一 · 接入配置垂直切片</div>
+</div>
+
+<div id="content">
+
+  <!-- ============ 企微接入配置 ============ -->
+  <div class="card">
+    <div class="card-title">企微接入配置<small>密钥采用 AES-256-GCM 信封加密（KEK/DEK）存储，仅超级管理员可见</small></div>
+    <div class="frow">
+      <label class="req">企业 CorpID</label>
+      <div class="fctl"><input class="inp" id="cfg-corpid" placeholder="请输入企业微信 CorpID" maxlength="64"></div>
+    </div>
+    <div class="frow" style="display:none">
+      <label>客户联系 Secret（已废弃）</label>
+      <div class="fctl">
+        <div class="secret-wrap">
+          <input class="inp" id="cfg-secret1" type="password" placeholder="已废弃" maxlength="255" autocomplete="new-password">
+          <button class="eye" id="eye1" type="button" onclick="toggleEye('cfg-secret1','eye1')"><svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="frow">
+      <label class="req">自建应用 Secret</label>
+      <div class="fctl">
+        <div class="secret-wrap">
+          <input class="inp" id="cfg-secret2" type="password" placeholder="请输入自建应用 Secret" maxlength="255" autocomplete="new-password">
+          <button class="eye" id="eye2" type="button" title="显示/隐藏" onclick="toggleEye('cfg-secret2','eye2')">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <div class="tip">通讯录与客户 API 共用。请先在企微后台将本应用加入「客户联系 → 可调用接口的应用」。</div>
+      </div>
+    </div>
+    <div class="frow">
+      <label class="req">应用 AgentId</label>
+      <div class="fctl"><input class="inp" id="cfg-agentid" placeholder="请输入自建应用 AgentId" maxlength="32"></div>
+    </div>
+    <div class="frow">
+      <label>备注</label>
+      <div class="fctl"><input class="inp" id="cfg-remark" placeholder="选填，如「主环境」" maxlength="255"></div>
+    </div>
+    <div class="frow">
+      <label></label>
+      <div class="fctl">
+        <div class="btn-row">
+          <button class="btn" id="btn-testconn" onclick="testConnection()"><span class="spin"></span>测试连通</button>
+          <button class="btn btn-primary" id="btn-save" onclick="saveConfig()"><span class="spin"></span>保存配置</button>
+        </div>
+        <div class="alert" id="save-result"></div>
+        <div class="conn-box" id="conn-box">
+          <div id="conn-items"></div>
+          <div class="conn-total" id="conn-total"></div>
+        </div>
+        <div class="tip" style="margin-top:14px">已保存过的 Secret / AgentId 留空表示保留原值；修改后立即生效并写入审计记录。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 密钥轮换 ============ -->
+  <div class="card">
+    <div class="card-title">密钥轮换<small>轮换后新密钥立即启用，旧密钥灰度保留、可回溯</small></div>
+    <div class="frow">
+      <label class="req">轮换类型</label>
+      <div class="fctl">
+        <select class="inp" id="rot-type" style="width:180px;appearance:auto">
+          <option value="app">自建应用 Secret</option>
+        </select>
+      </div>
+    </div>
+    <div class="frow">
+      <label class="req">新 Secret</label>
+      <div class="fctl">
+        <div class="secret-wrap">
+          <input class="inp" id="rot-secret" type="password" placeholder="请输入企微后台生成的新 secret" maxlength="255" autocomplete="new-password">
+          <button class="eye" id="eye3" type="button" title="显示/隐藏" onclick="toggleEye('rot-secret','eye3')">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="frow">
+      <label>备注</label>
+      <div class="fctl"><input class="inp" id="rot-remark" placeholder="选填，如「例行季度轮换」" maxlength="255"></div>
+    </div>
+    <div class="frow">
+      <label></label>
+      <div class="fctl">
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btn-rotate" onclick="confirmRotate()"><span class="spin"></span>执行轮换</button>
+        </div>
+        <div class="alert" id="rot-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 轮换与变更记录 ============ -->
+  <div class="card">
+    <div class="card-title">密钥轮换与变更记录</div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>时间</th><th>操作</th><th>类型</th><th>操作人</th><th>结果</th><th>备注</th></tr></thead>
+        <tbody id="tb-history"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span id="pg-total">共 0 条</span>
+      <button class="pg-btn" id="pg-prev" onclick="changePage(-1)">‹</button>
+      <span id="pg-cur">1 / 1</span>
+      <button class="pg-btn" id="pg-next" onclick="changePage(1)">›</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ============ 轮换确认弹窗 ============ -->
+<div class="mask" id="rot-mask" onclick="if(event.target===this)closeRotateMask()">
+  <div class="modal">
+    <div class="m-hd"><span>确认执行密钥轮换？</span><button class="m-x" onclick="closeRotateMask()">×</button></div>
+    <div class="m-bd" id="rot-confirm-text"></div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeRotateMask()">取消</button>
+      <button class="btn btn-primary" id="btn-rotate-ok" onclick="doRotate()">确认轮换</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+var API = "/api/v1/wecom/config";
+var page = 1, pageSize = 10, totalPages = 1;
+
+/* ---------- 工具 ---------- */
+function $(id){ return document.getElementById(id); }
+function fmtTime(s){
+  if(!s) return "-";
+  var d = new Date(s);
+  function p(n){ return n<10 ? "0"+n : ""+n; }
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());
+}
+function showAlert(el, type, msg, keep){
+  el.className = "alert show " + type;
+  el.textContent = msg;
+  if(!keep) setTimeout(function(){ el.className = "alert"; }, 6000);
+}
+function btnLoading(btn, on, loadingText){
+  if(on){
+    btn.dataset.text = btn.textContent;
+    btn.classList.add("loading");
+    btn.disabled = true;
+    if(loadingText) btn.childNodes[btn.childNodes.length-1].textContent = loadingText;
+  }else{
+    btn.classList.remove("loading");
+    btn.disabled = false;
+    if(loadingText) btn.childNodes[btn.childNodes.length-1].textContent = btn.dataset.text;
+  }
+}
+function toggleEye(inputId, eyeId){
+  var inp = $(inputId);
+  inp.type = (inp.type === "password") ? "text" : "password";
+  $(eyeId).style.color = (inp.type === "text") ? "var(--primary)" : "";
+}
+
+/* ---------- 页面加载：读取当前配置 ---------- */
+async function loadConfig(){
+  try{
+    var r = await fetch(API + "/");
+    var data = await r.json();
+    if(data.config){
+      $("cfg-corpid").value = data.config.corp_id || "";
+      $("cfg-agentid").value = data.config.agent_id || "";
+      $("cfg-remark").value = data.config.remark || "";
+      if(data.config.contact_secret_masked)
+        $("cfg-secret1").placeholder = "已配置（" + data.config.contact_secret_masked + "），留空保留原值";
+      if(data.config.app_secret_masked)
+        $("cfg-secret2").placeholder = "已配置（" + data.config.app_secret_masked + "），留空保留原值";
+    }
+  }catch(e){
+    showAlert($("save-result"), "error", "读取配置失败：" + e.message);
+  }
+}
+
+/* ---------- 保存配置 ---------- */
+async function saveConfig(){
+  var corpId = $("cfg-corpid").value.trim();
+  if(!corpId){ showAlert($("save-result"), "error", "请填写企业 CorpID"); return; }
+  if(!$("cfg-secret2").value && !$("cfg-secret2").placeholder.startsWith("已配置")){
+    showAlert($("save-result"), "error", "首次配置必须填写自建应用 Secret"); return;
+  }
+  var body = {
+    corp_id: corpId,
+    contact_secret: null,
+    app_secret: $("cfg-secret2").value || null,
+    agent_id: $("cfg-agentid").value.trim() || null,
+    remark: $("cfg-remark").value.trim() || null
+  };
+  btnLoading($("btn-save"), true, "保存中...");
+  try{
+    var r = await fetch(API + "/", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    if(!r.ok){ var err = await r.json(); throw new Error(err.detail || ("HTTP " + r.status)); }
+    var data = await r.json();
+    showAlert($("save-result"), "success", "配置已保存（密钥已加密落库）", true);
+    $("cfg-secret1").value = ""; $("cfg-secret2").value = "";
+    if(data.contact_secret_masked) $("cfg-secret1").placeholder = "已配置（" + data.contact_secret_masked + "），留空保留原值";
+    if(data.app_secret_masked) $("cfg-secret2").placeholder = "已配置（" + data.app_secret_masked + "），留空保留原值";
+    loadHistory();
+  }catch(e){
+    showAlert($("save-result"), "error", "保存失败：" + e.message);
+  }finally{
+    btnLoading($("btn-save"), false, "保存配置");
+  }
+}
+
+/* ---------- 测试连通 ---------- */
+async function testConnection(){
+  btnLoading($("btn-testconn"), true, "测试中...");
+  $("conn-box").classList.add("show");
+  $("conn-items").innerHTML = '<div class="conn-item"><span class="st skip">…</span><span class="nm">正在调用企微 gettoken</span><span class="msg">请稍候（超时 10s）</span></div>';
+  $("conn-total").textContent = "";
+  var body = {
+    corp_id: $("cfg-corpid").value.trim() || null,
+    contact_secret: null,
+    app_secret: $("cfg-secret2").value || null
+  };
+  try{
+    var r = await fetch(API + "/test-connection", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    if(!r.ok){ var err = await r.json(); throw new Error(err.detail || ("HTTP " + r.status)); }
+    var data = await r.json();
+    var html = "";
+    data.items.forEach(function(it){
+      var cls = it.skipped ? "skip" : (it.success ? "ok" : "bad");
+      var mark = it.skipped ? "–" : (it.success ? "✓" : "✕");
+      var detail = it.skipped ? it.errmsg : ("errcode=" + (it.errcode === null ? "-" : it.errcode) + " · " + it.errmsg);
+      html += '<div class="conn-item"><span class="st ' + cls + '">' + mark + '</span>'
+           +  '<span class="nm">' + it.name + '</span>'
+           +  '<span class="msg">' + detail + '</span>'
+           +  '<span class="ms">' + (it.skipped ? "-" : it.elapsed_ms + " ms") + '</span></div>';
+    });
+    $("conn-items").innerHTML = html;
+    var tested = data.items.filter(function(i){ return !i.skipped; });
+    var okCnt = tested.filter(function(i){ return i.success; }).length;
+    $("conn-total").textContent = "总耗时 " + data.total_elapsed_ms + " ms · 通过 " + okCnt + "/" + tested.length
+      + "（corp_id=" + data.corp_id + "）";
+    loadHistory();
+  }catch(e){
+    $("conn-items").innerHTML = '<div class="conn-item"><span class="st bad">✕</span><span class="nm">测试失败</span><span class="msg">' + e.message + '</span></div>';
+  }finally{
+    btnLoading($("btn-testconn"), false, "测试连通");
+  }
+}
+
+/* ---------- 密钥轮换 ---------- */
+function confirmRotate(){
+  var type = $("rot-type").value;
+  var secret = $("rot-secret").value;
+  if(!secret){ showAlert($("rot-result"), "error", "请填写新 Secret"); return; }
+  var typeName = "自建应用 Secret";
+  $("rot-confirm-text").textContent = "即将轮换「" + typeName + "」：新密钥保存后立即启用，旧密钥置为灰度停用（保留可回溯），并写入审计记录。此操作立即生效，确认继续？";
+  $("rot-mask").classList.add("show");
+}
+function closeRotateMask(){ $("rot-mask").classList.remove("show"); }
+
+async function doRotate(){
+  closeRotateMask();
+  var body = {
+    secret_type: $("rot-type").value,
+    new_secret: $("rot-secret").value,
+    remark: $("rot-remark").value.trim() || null
+  };
+  btnLoading($("btn-rotate"), true, "轮换中...");
+  try{
+    var r = await fetch(API + "/rotate", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    if(!r.ok){ var err = await r.json(); throw new Error(err.detail || ("HTTP " + r.status)); }
+    var data = await r.json();
+    showAlert($("rot-result"), "success",
+      "轮换成功：新配置 #" + data.config.id + " 已启用，旧配置 #" + data.old_config_id + " 灰度保留", true);
+    $("rot-secret").value = ""; $("rot-remark").value = "";
+    loadHistory();
+  }catch(e){
+    showAlert($("rot-result"), "error", "轮换失败：" + e.message);
+  }finally{
+    btnLoading($("btn-rotate"), false, "执行轮换");
+  }
+}
+
+/* ---------- 审计记录 ---------- */
+var ACTION_LABEL = {save:"保存配置", rotate:"密钥轮换", disable:"灰度停用", test:"连通性测试"};
+var TYPE_LABEL = {contact:"客户联系", app:"自建应用", all:"全部"};
+
+async function loadHistory(p){
+  if(p !== undefined) page = p;
+  try{
+    var r = await fetch(API + "/history?page=" + page + "&page_size=" + pageSize);
+    var data = await r.json();
+    totalPages = Math.max(1, Math.ceil(data.total / pageSize));
+    if(page > totalPages) page = totalPages;
+    $("pg-total").textContent = "共 " + data.total + " 条";
+    $("pg-cur").textContent = page + " / " + totalPages;
+    $("pg-prev").disabled = page <= 1;
+    $("pg-next").disabled = page >= totalPages;
+    var tb = $("tb-history");
+    if(!data.items.length){
+      tb.innerHTML = '<tr><td colspan="6"><div class="empty">暂无记录</div></td></tr>';
+      return;
+    }
+    tb.innerHTML = data.items.map(function(it){
+      var tag = it.result === "success" ? "success" : "danger";
+      return "<tr><td>" + fmtTime(it.create_time) + "</td>"
+           + "<td>" + (ACTION_LABEL[it.action] || it.action) + "</td>"
+           + "<td>" + (TYPE_LABEL[it.secret_type] || it.secret_type) + "</td>"
+           + "<td>" + it.operator + "</td>"
+           + "<td><span class='tag " + tag + "'>" + (it.result === "success" ? "成功" : "失败") + "</span></td>"
+           + "<td>" + (it.remark || "-") + "</td></tr>";
+    }).join("");
+  }catch(e){
+    $("tb-history").innerHTML = '<tr><td colspan="6"><div class="empty">加载失败：' + e.message + '</div></td></tr>';
+  }
+}
+function changePage(delta){
+  var target = page + delta;
+  if(target < 1 || target > totalPages) return;
+  loadHistory(target);
+}
+
+/* ---------- 初始化 ---------- */
+loadConfig();
+loadHistory(1);
+</script>
+</body>
+</html>

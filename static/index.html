@@ -1,0 +1,2772 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<title>企微 SCRM 管理系统</title>
+<!-- ============================================================
+     企微 SCRM · 轻量管理壳（W1）
+     视觉基准：ui-restyle 三件套 · 磐青 Stone Teal v2（拟人化软化解层）
+     - 一级图标栏：石墨 #171C23 · 60px
+     - 二级菜单：白底 180px · 选中 light-9 + 左 3px 指示条
+     - 主色 #0E7490 · 差异化圆角 8·12·16 · 双层柔和阴影 · 36px 多 Tab 页签（下划线激活）
+     页面：① 组织权限→部门与门店 ② 系统管理→企微接入配置 ③ 系统管理→同步任务管理
+     原生 JS + fetch，零依赖；UTF-8
+     ============================================================ -->
+<link rel="stylesheet" href="css/admin.css?v=20261203n">
+</head>
+<body>
+
+<!-- SVG 图标库 -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-org" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 21v-6h6v6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></symbol>
+</svg>
+
+<div id="app">
+  <!-- ============ 单栏手风琴侧栏（石墨 #171C23 · 208px，D1 方案二） ============ -->
+  <div id="sidenav">
+    <div class="sn-logo"><span class="dot">S</span><span class="sn-app">SCRM监控台</span></div>
+    <div id="sn-home" data-page="dashboard"><svg class="ico"><use href="#i-home"/></svg><span>首页</span></div>
+    <div id="sn-groups"></div>
+  </div>
+  <!-- ============ 主区域 ============ -->
+  <div id="main">
+    <div id="topbar">
+      <span class="crumb" id="crumb">首页 / <b>组织权限 / 部门与门店</b></span>
+      <div class="top-right">
+        <span class="tag primary" id="tb-role">…</span>
+        <span class="avatar" id="tb-avatar">A</span>
+        <span class="uname" id="tb-username">…</span>
+        <button class="icon-btn" id="btn-logout" title="退出登录"><svg class="ico"><use href="#i-logout"/></svg></button>
+      </div>
+    </div>
+    <div class="tabs-wrap">
+      <button type="button" class="tab-arrow" id="tab-left" aria-label="页签向左滚动">&#9664;</button>
+      <div id="tabbar" role="tablist"></div>
+      <button type="button" class="tab-arrow" id="tab-right" aria-label="页签向右滚动">&#9654;</button>
+    </div>
+    <div id="content">
+
+      <!-- ==================== ⓪ 客户管理 → 客户列表（W4） ==================== -->
+      <section class="page active" id="page-cust">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">客户列表<small>数据纯同步自企业微信「客户联系」，本地不手工新建；列表按可见域行级过滤</small></div>
+            <button class="btn" id="btn-cust-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>关键字</label>
+              <input class="inp w160" id="cust-kw" placeholder="昵称 / 备注">
+            </div>
+            <div class="fl"><label>跟进成员</label>
+              <select class="sel w140" id="cust-follow"><option value="">全部成员</option></select>
+            </div>
+            <div class="fl"><label>所属门店</label>
+              <select class="sel w140" id="cust-store"><option value="">全部门店</option></select>
+            </div>
+            <div class="fl"><label>企业标签</label>
+              <select class="sel w160" id="cust-tag"><option value="">全部标签</option></select>
+            </div>
+            <div class="fl"><label>跟进状态</label>
+              <select class="sel w140" id="cust-state">
+                <option value="">全部状态</option>
+                <option value="0">0 正常</option>
+                <option value="1">1 待继承</option>
+                <option value="2">2 已继承</option>
+                <option value="3">3 已离任</option>
+              </select>
+            </div>
+            <div class="fl"><label>添加来源</label>
+              <select class="sel w160" id="cust-addway">
+                <option value="">全部来源</option>
+                <option value="1">扫码添加</option>
+                <option value="2">搜索手机号添加</option>
+                <option value="3">名片分享</option>
+                <option value="4">从群聊添加</option>
+                <option value="5">手机通讯录</option>
+                <option value="6">管理员分配</option>
+              </select>
+            </div>
+            <div class="fl"><label>按月</label><select class="sel w140" id="cust-month" title="按月筛选：选中后自动填充起止日期"></select></div>
+            <div class="fl"><label>添加时间</label>
+              <div class="dr">
+                <input type="date" class="inp w140" id="cust-date-start">
+                <span>至</span>
+                <input type="date" class="inp w140" id="cust-date-end">
+              </div>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-cust-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-cust-reset">重置</button>
+              <button class="btn" id="btn-cust-export-filter">导出筛选结果 CSV</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            标签来自企业微信企业标签库（打标签实时写回企微）；本地备注仅本系统可见、不写回企微。unionid 默认脱敏，仅管理员可查看明文（全程审计）。
+          </div>
+          <div class="bulkbar" id="cust-bulkbar">
+            <span>已选 <b class="count" id="cust-sel-count">0</b> 项</span>
+            <button class="btn" id="btn-cust-export-sel">导出所选 CSV</button>
+            <button class="btn tbtn-link" id="btn-cust-clear-sel">取消选择</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="width:40px"><input type="checkbox" id="cust-sel-all" title="全选本页"></th>
+                <th style="min-width:180px">客户</th><th>external_userid</th><th>企业标签</th>
+                <th>跟进成员</th><th>企微备注</th><th>规则组标签</th><th>个人标签</th><th>所属门店</th><th>跟进状态</th><th>添加来源</th>
+                <th>添加时间</th><th>最近同步</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-cust"><tr><td colspan="13"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="cust-total">共 0 条</span>
+            <button class="pg-btn" id="cust-prev">‹</button>
+            <span id="cust-cur">1 / 1</span>
+            <button class="pg-btn" id="cust-next">›</button>
+            <label class="pg-extra">每页 <select class="sel pg-size" id="cust-size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
+            <label class="pg-extra">跳页 <input class="inp pg-jump" id="cust-jump" type="number" min="1" placeholder="页" title="输入页码回车跳转"></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪a 客户管理 → 客户群管理（W6） ==================== -->
+      <section class="page" id="page-groups">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">客户群管理<small>数据纯同步自企业微信「客户联系」，按 ≤100 群主分批拉取；列表按可见域行级过滤（群主归属）</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-group-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" id="btn-group-sync"><span class="spin"></span><svg class="ico"><use href="#i-refresh"/></svg>同步客户群</button>
+            </div>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>群名称</label>
+              <input class="inp w160" id="group-kw" placeholder="群名称关键字">
+            </div>
+            <div class="fl"><label>群主</label>
+              <select class="sel w140" id="group-owner"><option value="">全部群主</option></select>
+            </div>
+            <div class="fl"><label>所属门店</label>
+              <select class="sel w140" id="group-store"><option value="">全部门店</option></select>
+            </div>
+            <div class="fl"><label>成员数</label>
+              <div class="dr">
+                <input type="number" class="inp w80" id="group-mc-min" placeholder="≥" min="0">
+                <span>至</span>
+                <input type="number" class="inp w80" id="group-mc-max" placeholder="≤" min="0">
+              </div>
+            </div>
+            <div class="fl"><label>按月</label><select class="sel w140" id="group-month" title="按月筛选：选中后自动填充起止日期"></select></div>
+            <div class="fl"><label>建群时间</label>
+              <div class="dr">
+                <input type="date" class="inp w140" id="group-date-start">
+                <span>至</span>
+                <input type="date" class="inp w140" id="group-date-end">
+              </div>
+            </div>
+            <div class="fl"><label>状态</label>
+              <select class="sel w120" id="group-status">
+                <option value="">正常</option>
+                <option value="1">正常</option>
+                <option value="0">已解散</option>
+              </select>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-group-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-group-reset">重置</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            群解散与成员退出在下次同步时自动软失效（保留历史）；外部成员 unionid 默认脱敏展示。
+          </div>
+          <div class="bulkbar" id="group-bulkbar">
+            <span>已选 <b class="count" id="group-sel-count">0</b> 项</span>
+            <button class="btn" id="btn-group-export-sel">导出所选 CSV</button>
+            <button class="btn tbtn-link" id="btn-group-clear-sel">取消选择</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="width:40px"><input type="checkbox" id="group-sel-all" title="全选本页"></th>
+                <th style="min-width:180px">群名称</th><th>chat_id</th><th>群主</th><th>所属门店</th><th>标签</th>
+                <th class="num">成员数</th><th>建群时间</th><th>状态</th><th>最近同步</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-group"><tr><td colspan="11"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="group-total">共 0 条</span>
+            <button class="pg-btn" id="group-prev">‹</button>
+            <span id="group-cur">1 / 1</span>
+            <button class="pg-btn" id="group-next">›</button>
+            <label class="pg-extra">每页 <select class="sel pg-size" id="group-size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
+            <label class="pg-extra">跳页 <input class="inp pg-jump" id="group-jump" type="number" min="1" placeholder="页" title="输入页码回车跳转"></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪c 触达运营 → 群发任务（W7） ==================== -->
+      <section class="page" id="page-msglist">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">群发任务<small>批量群发（发客户/发客户群）；创建后由成员在企微客户端确认发送，回执后台自动轮询并推进状态</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-msg-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" id="btn-msg-new"><svg class="ico"><use href="#i-plus"/></svg>新建群发</button>
+            </div>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>任务名</label>
+              <input class="inp w160" id="msg-kw" placeholder="任务名关键字">
+            </div>
+            <div class="fl"><label>类型</label>
+              <select class="sel w140" id="msg-ctype">
+                <option value="">全部类型</option>
+                <option value="single">发客户</option>
+                <option value="group">发客户群</option>
+              </select>
+            </div>
+            <div class="fl"><label>状态</label>
+              <select class="sel w140" id="msg-status">
+                <option value="">全部状态</option>
+                <option value="created">待成员确认</option>
+                <option value="confirming">成员确认中</option>
+                <option value="done">已完成</option>
+                <option value="partial">部分完成</option>
+                <option value="canceled">已取消</option>
+                <option value="failed">创建失败</option>
+              </select>
+            </div>
+            <div class="fl"><label>按月</label><select class="sel w140" id="msg-month" title="按月筛选：选中后自动填充起止日期"></select></div>
+            <div class="fl"><label>创建时间</label>
+              <div class="dr">
+                <input type="date" class="inp w140" id="msg-date-start">
+                <span>至</span>
+                <input type="date" class="inp w140" id="msg-date-end">
+              </div>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-msg-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-msg-reset">重置</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            群发频控：每个客户/客户群每月可接收「当月天数」条；超限创建时将弹出风险确认。创建成功 ≠ 发送完成，需成员在企微客户端确认；任务创建 24h 内自动轮询回执（30s 起步逐步拉长），也可在详情中手动刷新。
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:160px">任务名</th><th>类型</th><th>圈选</th><th>目标数</th>
+                <th>发送成员</th><th>状态</th><th>创建人</th><th>创建时间</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-msg"><tr><td colspan="9"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="msg-total">共 0 条</span>
+            <button class="pg-btn" id="msg-prev">‹</button>
+            <span id="msg-cur">1 / 1</span>
+            <button class="pg-btn" id="msg-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪c 触达运营 → 朋友圈任务（P-01，moment §10.1） ==================== -->
+      <section class="page" id="page-momentlist">
+        <!-- 数据预警区块（feat/moment-alert-dashboard：逐店逐日骤降/大增 + 任务发表率偏低） -->
+        <div class="card" id="card-moment-alert" style="margin-bottom:14px">
+          <div class="card-hd">
+            <div class="card-title">数据预警<small>逐店逐日触达骤降/大增 + 任务发表率偏低（每日 08:50 自动评估 [T-2, T-1]，同规则同日只提醒一次）</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-moment-alert-eval"><svg class="ico"><use href="#i-refresh"/></svg>立即评估</button>
+              <button class="btn" id="btn-moment-alert-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>规则</label>
+              <select class="sel w140" id="moment-alert-rule">
+                <option value="">全部规则</option>
+                <option value="publish_low">发表率偏低</option>
+                <option value="reach_drop">触达骤降</option>
+                <option value="reach_spike">触达大增</option>
+              </select>
+            </div>
+            <div class="fl"><label>状态</label>
+              <select class="sel w140" id="moment-alert-status">
+                <option value="">全部状态</option>
+                <option value="0">待处置</option>
+                <option value="3">已认领</option>
+                <option value="1">已处理</option>
+                <option value="2">已忽略</option>
+              </select>
+            </div>
+            <div class="fl"><label>关键字</label>
+              <input class="inp w160" id="moment-alert-kw" placeholder="门店名/任务名关键字">
+            </div>
+            <div class="fl"><label>数据日期</label>
+              <input type="date" class="inp w140" id="moment-alert-date">
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-moment-alert-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-moment-alert-reset">重置</button>
+            </div>
+          </div>
+          <div id="moment-alert-summary" class="cell-sub" style="margin-bottom:10px">预警汇总加载中…</div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>数据日期</th><th>规则</th><th>门店/任务</th>
+                <th style="min-width:280px">预警说明</th><th>状态</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-moment-alert"><tr><td colspan="6"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="moment-alert-total">共 0 条</span>
+            <button class="pg-btn" id="moment-alert-prev">‹</button>
+            <span id="moment-alert-cur">1 / 1</span>
+            <button class="pg-btn" id="moment-alert-next">›</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">朋友圈任务<small>企业发表到客户朋友圈；创建后由成员在企微客户端确认发表，回执后台自动轮询并推进状态</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-moment-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn" id="btn-moment-sync"><svg class="ico"><use href="#i-refresh"/></svg>同步</button>
+              <button class="btn btn-primary" id="btn-moment-new"><svg class="ico"><use href="#i-plus"/></svg>新建朋友圈</button>
+            </div>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>任务名</label>
+              <input class="inp w160" id="moment-kw" placeholder="任务名/文案关键字">
+            </div>
+            <div class="fl"><label>状态</label>
+              <select class="sel w140" id="moment-status">
+                <option value="">全部状态</option>
+                <option value="submitting">提交中</option>
+                <option value="created">待发表</option>
+                <option value="confirming">发表中</option>
+                <option value="done">已完成</option>
+                <option value="partial">部分完成</option>
+                <option value="failed">失败</option>
+              </select>
+            </div>
+            <div class="fl"><label>门店</label>
+              <select class="sel w140" id="moment-store" title="任务门店 = 执行成员归属门店（任一成员命中即可见）">
+                <option value="">全部门店</option>
+              </select>
+            </div>
+            <div class="fl"><label>按月</label><select class="sel w140" id="moment-month" title="按月筛选：选中后自动填充起止日期"></select></div>
+            <div class="fl"><label>创建时间</label>
+              <div class="dr">
+                <input type="date" class="inp w140" id="moment-date-start">
+                <span>至</span>
+                <input type="date" class="inp w140" id="moment-date-end">
+              </div>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-moment-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-moment-reset">重置</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            朋友圈频控：10 条/分钟、并发 1 条、每月 10 万次（企微限制，超限创建将被拒绝）。创建是异步的：提交成功 ≠ 发表完成，任务先进入「提交中」，企微创建完成后等待执行成员在企业微信客户端确认发表；任务创建 24h 内自动轮询回执（30s 起步逐步拉长）。素材 media_id 仅 3 天有效。朋友圈不支持取消/撤回。门店列 = 执行成员归属门店；仅见「创建人可见域 ∪ 本门店成员参与」的任务。
+          </div>
+          <div id="moment-summary" class="cell-sub" style="margin-bottom:10px"></div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:160px">任务名</th><th>文案摘要</th><th>门店</th>
+                <th>成员(已发表)</th><th>送达客户</th><th>可见范围</th><th>状态</th>
+                <th>创建人</th><th>创建时间</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-moment"><tr><td colspan="10"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="moment-total">共 0 条</span>
+            <button class="pg-btn" id="moment-prev">‹</button>
+            <span id="moment-cur">1 / 1</span>
+            <button class="pg-btn" id="moment-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪d 数据统计 → 工作台首页（V1.0：KPI 快照 + 预警 + 任务健康） ==================== -->
+      <section class="page" id="page-dashboard">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">工作台首页<small>全司存量 KPI 快照（每日 06:00 固化 T-1，口径与统计看板一致）+ 未处理预警 + 任务健康</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="tag primary" id="dash-snap">快照：—</span>
+              <button class="btn" id="btn-dash-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-5" id="dash-kpis">
+            <div class="kpi"><div class="kpi-label">去重客户数</div><div class="kpi-num" data-k="customer_dedup">—</div><div class="kpi-sub">全司有效客户去重</div></div>
+            <div class="kpi"><div class="kpi-label">跟进关系数</div><div class="kpi-num" data-k="follow_relation">—</div><div class="kpi-sub">客户×成员有效关系</div></div>
+            <div class="kpi"><div class="kpi-label">去重客户群数</div><div class="kpi-num" data-k="group_dedup">—</div><div class="kpi-sub">全司有效客户群</div></div>
+            <div class="kpi"><div class="kpi-label">已覆盖成员数</div><div class="kpi-num" data-k="member_covered">—</div><div class="kpi-sub">有有效跟进关系的成员</div></div>
+            <div class="kpi"><div class="kpi-label">当日流失数</div><div class="kpi-num" data-k="loss_daily">—</div><div class="kpi-sub">T-1 删除 / 拉黑</div></div>
+          </div>
+          <div class="grid-2" style="margin-top:12px">
+            <div class="card">
+              <div class="card-hd"><div class="card-title">异常速览<small>未处置预警 top10（W8 + 朋友圈 + 操作）</small></div></div>
+              <div id="dash-alerts"><div class="empty">加载中…</div></div>
+            </div>
+            <div class="card">
+              <div class="card-hd"><div class="card-title">任务健康<small>同步任务</small></div></div>
+              <div id="dash-task"><div class="empty">加载中…</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪c 数据统计 → 数据质量（V1.05 FR-DQ-001） ==================== -->
+      <section class="page" id="page-dataq">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">数据质量监控<small>数据可信度仪表盘：客户归属率 · 同步任务健康 · KPI 快照覆盖 · 全量任务完成度 · 关键字段缺失率（只展示与计数，不自动修复）</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="tag primary" id="dq-gen">生成时间：—</span>
+              <button class="btn" id="btn-dq-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-4" id="dq-kpis">
+            <div class="kpi"><div class="kpi-label">客户归属率</div><div class="kpi-num" id="dq-attr-rate">—</div><div class="kpi-sub" id="dq-attr-sub">—</div></div>
+            <div class="kpi"><div class="kpi-label">快照覆盖率</div><div class="kpi-num" id="dq-cov-rate">—</div><div class="kpi-sub" id="dq-cov-sub">—</div></div>
+            <div class="kpi"><div class="kpi-label">近 7 天任务成功率</div><div class="kpi-num" id="dq-rate7">—</div><div class="kpi-sub" id="dq-rate7-sub">—</div></div>
+            <div class="kpi"><div class="kpi-label">关键字段最高缺失率</div><div class="kpi-num" id="dq-miss-max">—</div><div class="kpi-sub" id="dq-miss-max-sub">—</div></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <div class="card-hd"><div class="card-title">同步任务健康<small>注册清单与「同步任务管理 → 定时任务」同源；近 7 天失败含部分失败（partial）</small></div></div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>任务</th><th>周期</th><th>最近运行</th><th>状态</th><th>最近成功</th>
+                <th>近 7 天成功 / 运行 / 失败</th><th>近 7 天成功率</th>
+              </tr></thead>
+              <tbody id="tb-dq-sync"><tr><td colspan="7"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:12px">
+          <div class="card">
+            <div class="card-hd"><div class="card-title">KPI 快照覆盖<small>wecom_kpi_snapshot 全司维度按日固化（每日 06:00 固化 T-1）</small></div></div>
+            <div id="dq-cov"><div class="empty">加载中…</div></div>
+          </div>
+          <div class="card">
+            <div class="card-hd"><div class="card-title">全量任务完成度<small>四类全量同步最近一次手动运行状态（如客户群全量未重跑一目了然）</small></div></div>
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead><tr><th>全量任务</th><th>最近运行</th><th>状态</th><th>成功 / 失败 / 总数</th></tr></thead>
+                <tbody id="tb-dq-full"><tr><td colspan="4"><div class="empty">加载中…</div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <div class="card-hd"><div class="card-title">关键字段缺失率<small id="dq-miss-note">字段清单待 TBD-05 拍板，初版三项占位</small></div></div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>字段</th><th>缺失行数</th><th>统计基数</th><th>缺失率</th></tr></thead>
+              <tbody id="tb-dq-miss"><tr><td colspan="4"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪d 数据统计 → 统计看板（W8 + W11 客户群页签） ==================== -->
+      <section class="page" id="page-statboard">
+        <div class="seg" id="stat-seg">
+          <div class="seg-item active" data-tab="grp">客户群</div>
+          <div class="seg-item" data-tab="mem">成员</div>
+          <div class="seg-item" data-tab="bench">门店横比</div>
+        </div>
+
+        <!-- ============ 客户群页签（W11，视觉基准 docs/demo_group_stat_dashboard.html） ============ -->
+        <div id="stat-tab-grp">
+          <div class="card">
+            <div class="card-hd">
+              <div class="card-title">客户群运营看板<small>数据源 groupchat/statistic（92133）日粒度同步（每日 05:30 定时 + 手动触发），T-1 口径截至昨日；本地持久化不受企微 180 天保留限制；统计行按可见群主行级过滤</small></div>
+              <div style="display:flex;gap:10px;align-items:center">
+                <input type="date" class="inp w140" id="grp-sync-date" title="留空=昨日（T-1）；填历史日期=补拉该日（幂等覆盖）">
+                <button class="btn" id="btn-grp-sync"><svg class="ico"><use href="#i-refresh"/></svg>同步群统计</button>
+                <button class="btn" id="btn-grp-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              </div>
+            </div>
+            <div class="filters">
+              <div class="fl"><label>所属门店</label>
+                <select class="sel w180" id="grp-store"><option value="">全部门店</option></select>
+              </div>
+              <div class="fl"><label>日期范围</label>
+              <div class="chip-seg">
+                <button class="chip" data-days="7">近 7 天</button>
+                <button class="chip active" data-days="30">近 30 天</button>
+                <button class="chip" data-days="90">近 90 天</button>
+                <button class="chip" data-days="180">近 180 天</button>
+              </div>
+              </div>
+              <div class="fl"><label>按月</label><select class="sel w140" id="grp-month" title="按月筛选：选中后自动填充起止日期"></select></div>
+              <div class="fl"><label>自定义</label>
+                <div class="dr">
+                  <input type="date" class="inp w140" id="grp-date-start" title="自定义起始日（含）">
+                  <span>至</span>
+                  <input type="date" class="inp w140" id="grp-date-end" title="自定义截止日（含，默认昨日；跨度 ≤180 天）">
+                </div>
+                <button class="btn btn-primary sm" id="btn-grp-apply">应用</button>
+              </div>
+              <span class="tag neutral" id="grp-scope-tag" style="margin-left:auto">数据范围：—</span>
+            </div>
+            <div class="kpi-grid kpi-5" id="grp-kpis">
+              <div class="kpi"><div class="kpi-label">客户群总数（期末）</div><div class="kpi-num" id="kpi-g-total">—</div><div class="kpi-sub">区间最后一日 chat_total 合计</div></div>
+              <div class="kpi"><div class="kpi-label">新增群数</div><div class="kpi-num" id="kpi-g-new">—</div><div class="kpi-sub" id="kpi-g-new-mom">—</div></div>
+              <div class="kpi"><div class="kpi-label">新增群人数</div><div class="kpi-num" id="kpi-g-member">—</div><div class="kpi-sub" id="kpi-g-member-mom">—</div></div>
+              <div class="kpi"><div class="kpi-label">群消息总数</div><div class="kpi-num" id="kpi-g-msg">—</div><div class="kpi-sub">区间合计</div></div>
+              <div class="kpi"><div class="kpi-label">活跃群数（日均）</div><div class="kpi-num" id="kpi-g-active">—</div><div class="kpi-sub">区间内日均有消息群</div></div>
+            </div>
+            <div class="grid-2" style="margin-top:12px">
+              <div class="card">
+                <div class="card-hd">
+                  <div class="card-title">每日趋势<small>本地持久化 · T-1 口径</small></div>
+                  <select class="sel w140" id="grp-trend-metric">
+                    <option value="new_chat">新增群数</option>
+                    <option value="new_member">新增群人数</option>
+                    <option value="msg">群消息数</option>
+                  </select>
+                </div>
+                <div id="grp-trend"><div class="empty" style="padding:40px 0">加载中…</div></div>
+              </div>
+              <div class="card" id="grp-store-cmp-card">
+                <div class="card-hd">
+                  <div class="card-title">门店对比<small id="grp-cmp-metric-lbl">新增群数 · 区间合计</small></div>
+                  <select class="sel w140" id="grp-cmp-metric">
+                    <option value="new_chat">新增群数</option>
+                    <option value="msg">群消息数</option>
+                  </select>
+                </div>
+                <div id="grp-store-cmp"><div class="empty" style="padding:40px 0">加载中…</div></div>
+              </div>
+            </div>
+            <div class="alert info" style="margin-top:12px">
+              <svg class="ico"><use href="#i-info"/></svg>
+              口径说明：群总数/活跃群为期末快照值，新增群/新增人数/消息数为区间合计；环比 = 本区间 vs 上一等长区间；成功批次 0 行属正常现象（企微仅返回有数据的群主）；门店下拉按可见域裁剪，越权门店传参返回空数据。
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <div class="card-title">群主排行<small>按群主聚合 · 默认近 30 天（截止昨日）；行级=可见群主</small></div>
+              <div class="fl">
+                <label>排序</label>
+                <select class="sel w160" id="grp-rank-order">
+                  <option value="new_chat">按新增群数</option>
+                  <option value="chat_total">按群总数</option>
+                  <option value="new_member">按新增群人数</option>
+                  <option value="msg">按消息总数</option>
+                  <option value="active">按活跃群数</option>
+                </select>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl" id="grp-rank-tbl">
+                <thead><tr>
+                  <th style="width:60px">排名</th>
+                  <th>群主</th><th>所属门店</th>
+                  <th class="sortable num" data-k="chat_total">群总数<span class="arr"></span></th>
+                  <th class="sortable num" data-k="new_chat">新增群<span class="arr"></span></th>
+                  <th class="sortable num" data-k="new_member">新增群人数<span class="arr"></span></th>
+                  <th class="sortable num" data-k="msg">消息总数<span class="arr"></span></th>
+                  <th class="sortable num" data-k="active">活跃群<span class="arr"></span></th>
+                </tr></thead>
+                <tbody id="tb-grouprank"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span id="grank-total">共 0 条</span>
+              <button class="pg-btn" id="grank-prev">‹</button>
+              <span id="grank-cur">1 / 1</span>
+              <button class="pg-btn" id="grank-next">›</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ 成员页签（W8 存量原样迁入） ============ -->
+        <div id="stat-tab-mem" style="display:none">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">运营看板<small>数据源 get_user_behavior_data 日粒度同步（每日 05:00 定时拉昨日 + 手动触发；企业微信当日数据次日才出，未出数时今日卡片显示「待更新」），本地持久化不受企微 180 天保留限制；统计行按可见成员行级过滤</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <input type="date" class="inp w140" id="stat-sync-date" title="留空=昨日并回看前一日（企业微信当日数据次日才出）；填历史日期=补拉该日（幂等覆盖）">
+              <button class="btn" id="btn-stat-sync"><svg class="ico"><use href="#i-refresh"/></svg>同步统计</button>
+              <button class="btn" id="btn-stat-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-5" id="stat-kpis">
+            <div class="kpi"><div class="kpi-label">客户数（去重）</div><div class="kpi-num" id="kpi-cust">—</div><div class="kpi-sub">可见成员跟进的有效客户，同一客户只算 1 个</div></div>
+            <div class="kpi"><div class="kpi-label">跟进关系数</div><div class="kpi-num" id="kpi-follow">—</div><div class="kpi-sub">客户 × 跟进成员，同一客户被多人添加计多条（同企业微信统计口径）</div></div>
+            <div class="kpi"><div class="kpi-label">今日新增</div><div class="kpi-num" id="kpi-new">—</div><div class="kpi-sub" id="kpi-new-mom">—</div></div>
+            <div class="kpi"><div class="kpi-label">昨日流失（删除/拉黑）</div><div class="kpi-num" id="kpi-loss">—</div><div class="kpi-sub" id="kpi-loss-mom">—</div></div>
+            <div class="kpi"><div class="kpi-label">累计流失（全期）</div><div class="kpi-num" id="kpi-total">—</div><div class="kpi-sub">本地持久化历史累计</div></div>
+          </div>
+          <div class="filters" style="margin-top:14px">
+            <div class="fl"><label>趋势范围</label>
+              <select class="sel w120" id="stat-days">
+                <option value="7">近 7 天</option>
+                <option value="30" selected>近 30 天</option>
+                <option value="90">近 90 天</option>
+                <option value="180">近 180 天</option>
+              </select>
+            </div>
+            <div class="fl"><label>门店下钻</label>
+              <select class="sel w140" id="stat-trend-store"><option value="">全部门店</option></select>
+            </div>
+            <div class="fl"><label>成员下钻</label>
+              <select class="sel w160" id="stat-trend-member"><option value="">全部成员</option></select>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-trend-apply">应用</button>
+            </div>
+          </div>
+          <div class="chart-legend">
+            <span><i class="ldot" style="background:var(--primary)"></i>每日新增</span>
+            <span><i class="ldot" style="background:var(--danger)"></i>每日删除/拉黑</span>
+            <span class="tip" style="margin:0" id="stat-trend-range"></span>
+          </div>
+          <div id="stat-chart"><div class="empty" style="padding:40px 0">加载中…</div></div>
+          <div class="alert info" style="margin-top:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            趋势/看板口径：统计行 = 可见成员的日粒度行为数据；门店经「成员→部门树上溯 is_store=1」映射聚合；环比为「今日 vs 昨日」，昨日为 0 时显示「新增口径」。
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">门店流失看板<small id="storeloss-note">今日 / 昨日新增与流失、流失环比、累计流失；仅统计可见门店</small></div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:160px">门店</th><th class="num">今日流失</th><th class="num">今日新增</th><th class="num">昨日流失</th><th class="num">昨日新增</th><th class="num">流失环比</th><th class="num">累计流失</th>
+              </tr></thead>
+              <tbody id="tb-storeloss"><tr><td colspan="7"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">成员排行<small>默认近 30 天聚合；行级=可见成员；「删除/拉黑」= 企微官方行为统计（92132，按关系链计数、含重复行为），与「客户流失明细」（本地解除事件流水，仅 11-25 起）口径不同、不可互相对数</small></div>
+            <div class="fl">
+              <label>排序</label>
+              <select class="sel w140" id="stat-rank-order">
+                <option value="new_contact">按新增客户数</option>
+                <option value="negative_feedback">按删除/拉黑数</option>
+                <option value="reply">按回复率</option>
+              </select>
+              <button class="btn" id="btn-rank-apply"><svg class="ico"><use href="#i-search"/></svg>应用</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>成员</th><th>所属门店</th><th class="num">新增客户</th><th class="num">删除/拉黑</th><th class="num">聊天总数</th><th class="num">消息总数</th><th class="num">回复率</th><th class="num">平均回复时长</th>
+              </tr></thead>
+              <tbody id="tb-memberrank"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="rank-total">共 0 条</span>
+            <button class="pg-btn" id="rank-prev">‹</button>
+            <span id="rank-cur">1 / 1</span>
+            <button class="pg-btn" id="rank-next">›</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">客户流失明细<small>口径：跟进关系解除事件流水（每次解除追加一条，重新添加不覆盖；删除/拉黑合并展示，本地仅记录 11-25 起的解除，历史不可补）；行级=解除前的跟进成员在可见域内；与成员排行「删除/拉黑」（企微官方行为统计，含重复行为次数）口径不同、不可对数</small></div>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>客户名</label>
+              <input class="inp w160" id="stat-loss-kw" placeholder="客户名关键字">
+            </div>
+            <div class="fl"><label>跟进成员</label>
+              <select class="sel w160" id="stat-loss-member"><option value="">全部成员</option></select>
+            </div>
+            <div class="fl"><label>门店</label>
+              <select class="sel w140" id="stat-loss-store"><option value="">全部门店</option></select>
+            </div>
+            <div class="fl"><label>流失日期</label>
+              <div class="dr">
+                <input type="date" class="inp w140" id="stat-loss-start">
+                <span>至</span>
+                <input type="date" class="inp w140" id="stat-loss-end">
+              </div>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-loss-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-loss-reset">重置</button>
+              <button class="btn" id="btn-loss-export" title="导出当前搜索结果（Excel 格式，上限 1 万行）">导出 Excel</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:140px">客户</th><th>external_userid</th><th>跟进成员</th><th>所属门店</th><th>流失类型</th><th>流失日期</th><th>跟进状态</th><th>添加时间</th>
+              </tr></thead>
+              <tbody id="tb-lossdetail"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="loss-total">共 0 条</span>
+            <button class="pg-btn" id="loss-prev">‹</button>
+            <span id="loss-cur">1 / 1</span>
+            <button class="pg-btn" id="loss-next">›</button>
+          </div>
+        </div>
+        </div>
+
+        <!-- ============ 门店横比页签（V1.1 FR-BENCH-001：窗口 [T-N, T-1] 四域区间合计横比） ============ -->
+        <div id="stat-tab-bench" style="display:none">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">门店横比<small id="bench-range">窗口 [T-N, T-1] 四域区间合计；行级=可见门店；排名 1 为当前排序口径最强，尾部为弱店</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <label>自然月</label>
+              <select class="sel w120" id="bench-month"></select>
+              <label>范围</label>
+              <select class="sel w120" id="bench-days">
+                <option value="7">近 7 天</option>
+                <option value="30" selected>近 30 天</option>
+                <option value="90">近 90 天</option>
+                <option value="180">近 180 天</option>
+              </select>
+              <label>排序</label>
+              <select class="sel w140" id="bench-order">
+                <option value="new_contact">按新增客户</option>
+                <option value="net">按净增客户</option>
+                <option value="loss">按窗口流失</option>
+                <option value="total_loss">按累计流失</option>
+                <option value="chat">按聊天总数</option>
+                <option value="message">按消息总数</option>
+                <option value="reply">按回复率</option>
+                <option value="group_new">按新增群数</option>
+                <option value="group_member">按新增群人数</option>
+                <option value="deliver_rate">按送达率</option>
+              </select>
+              <select class="sel w90" id="bench-dir">
+                <option value="desc">降序</option>
+                <option value="asc">升序</option>
+              </select>
+              <button class="btn" id="btn-bench-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="bench-tbl">
+              <thead><tr>
+                <th style="width:60px">排名</th>
+                <th style="min-width:150px">门店</th>
+                <th class="num">新增客户</th><th class="num">新增环比</th>
+                <th class="num">净增</th>
+                <th class="num">窗口流失</th><th class="num">流失环比</th>
+                <th class="num">累计流失</th>
+                <th class="num">聊天总数</th><th class="num">消息总数</th><th class="num">回复率</th>
+                <th class="num">新增群</th><th class="num">新增群人数</th>
+                <th class="num">送达人次</th><th class="num">送达率</th>
+              </tr></thead>
+              <tbody id="tb-bench"><tr><td colspan="15"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="alert info" style="margin-top:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            口径说明：窗口统一 [T-N, T-1]（企微行为统计/群统计/朋友圈均为次日 T-1 出数，今日行全 0 不参与横比）；环比 = 本窗口 vs 上一等长窗口；零数据门店补 0 行（弱店定位不漏零数据店）；送达率 = Σ送达/Σ可见，可见 0 显示「—」；排名 = items 顺序（按当前排序口径，无数据的口径值恒置尾）。
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓓ 数据统计 → 门店分析（T-1 快照，全部门店平铺） ==================== -->
+      <!-- ==================== ⓪e 数据统计 → 朋友圈门店日报（feat/moment-store-daily，20261201d） ==================== -->
+      <section class="page" id="page-momentdaily">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">朋友圈门店日报<small>门店×日聚合（客户可见/送达/评论点赞），每日 08:50 自动拉取 T-1 数据；企业发表(曝光)为成员×任务对数（口径B）；行级按可见门店过滤</small></div>
+            <div class="card-actions">
+              <span class="tag neutral" id="msd-date-tag">统计区间 —</span>
+              <button class="btn" id="btn-msd-sync"><svg class="ico"><use href="#i-refresh"/></svg>立即同步昨日</button>
+              <button class="btn" id="btn-msd-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="filters filters-stack">
+          <div class="fl"><label>区间</label>
+              <div class="chip-seg">
+            <button class="chip active" data-range="d7">最近 7 天</button>
+            <button class="chip" data-range="week">按周</button>
+            <button class="chip" data-range="month">按月</button>
+            <button class="chip" data-range="year">按年</button>
+            <button class="chip" data-range="custom">自定义</button>
+          </div>
+          </div>
+          <div class="fl"><label>门店</label>
+            <select class="sel w160" id="msd-store" title="门店筛选（按可见门店裁剪）"><option value="">全部门店</option></select>
+          </div>
+          <div class="fl" id="msd-range-pickers" hidden><label>筛选</label>
+            <select class="sel w200" id="msd-week" title="按周：周一为一周起点，本周截至昨日" hidden></select>
+            <select class="sel w140" id="msd-month" title="按月：整月（本月截至昨日）" hidden></select>
+            <select class="sel w120" id="msd-year" title="按年：整年（本年截至昨日）" hidden></select>
+            <input type="date" class="inp w140" id="msd-start" title="自定义起始日（含）" hidden>
+            <span hidden>至</span>
+            <input type="date" class="inp w140" id="msd-end" title="自定义截止日（含；最长 366 天）" hidden>
+            <button class="btn btn-primary" id="btn-msd-apply" hidden>应用</button>
+          </div>
+          </div>
+          <div class="alert info" style="margin-top:10px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            指标口径：企业发表(曝光) = 成员×任务对数（每个发表成员对每条企业任务计 1）；未送达 = Σ max(0, 可见−送达)；送达率/触达变化为派生列实时计算；触达骤降/大增基线 = 前 7 个有数据日（剔除 0 值日）均值。
+          </div>
+        </div>
+        <div id="msd-wrap"><div class="empty" style="padding:40px 0">加载中…</div></div>
+      </section>
+
+      <section class="page" id="page-stores">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title"><span id="store-an-title">门店数据分析</span><small>每家门店一个独立菜单页 · T-1 口径：数据来自本地日粒度同步落库（成员行为 05:00 / 客户群 05:30 定时），区间筛选支持最近7天/周/月/年/自定义（≤366 天）；行级按可见域过滤</small></div>
+            <div class="card-actions">
+              <span class="tag neutral" id="store-an-date-tag">统计区间 —</span>
+              <button class="btn" id="btn-store-an-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="filters filters-stack">
+          <div class="fl"><label>区间</label>
+              <div class="chip-seg">
+            <button class="chip active" data-range="d7">最近 7 天</button>
+            <button class="chip" data-range="week">按周</button>
+            <button class="chip" data-range="month">按月</button>
+            <button class="chip" data-range="year">按年</button>
+            <button class="chip" data-range="custom">自定义</button>
+          </div>
+          </div>
+          <div class="fl" id="store-range-pickers" hidden><label>筛选</label>
+            <select class="sel w200" id="store-week" title="按周：周一为一周起点，本周截至昨日" hidden></select>
+            <select class="sel w140" id="store-month" title="按月：整月（本月截至昨日）" hidden></select>
+            <select class="sel w120" id="store-year" title="按年：整年（本年截至昨日）" hidden></select>
+            <input type="date" class="inp w140" id="store-start" title="自定义起始日（含）" hidden>
+            <span hidden>至</span>
+            <input type="date" class="inp w140" id="store-end" title="自定义截止日（含；最长 366 天）" hidden>
+            <button class="btn btn-primary" id="btn-store-apply" hidden>应用</button>
+          </div>
+          </div>
+          <div class="alert info">
+            <svg class="ico"><use href="#i-info"/></svg>
+            指标口径：客户关系总数/纯客户数为存量快照（截至最近同步，与区间无关）；新增客户/删除拉黑/群新增/群消息为区间合计（环比 vs 上一等长周期）；群总数/群人数/有消息群为期末快照（区间末日，无数据回退最近有数据日）；活跃成员=区间内有聊天行为（人次合计）。
+          </div>
+        </div>
+        <div id="store-an-wrap"><div class="empty" style="padding:40px 0">加载中…</div></div>
+      </section>
+
+      <!-- ==================== N1 M2 操作日志 → 成员操作日志看板 ==================== -->
+      <section class="page" id="page-operlog">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">成员操作日志<small>T-1 口径：每日 04:00 定时拉取昨日全量（100178），手动补拉任意次安全（幂等）；区间支持最近7天/周/月/年/自定义；行级按可见域过滤</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <span class="tag neutral" id="oper-date-tag">统计区间 —</span>
+              <button class="btn" id="btn-oper-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" id="btn-oper-sync"><svg class="ico"><use href="#i-refresh"/></svg>同步昨日</button>
+            </div>
+          </div>
+          <div class="fl" style="margin-top:12px"><label>区间</label>
+              <div class="chip-seg">
+            <button class="chip active" data-range="d7">最近 7 天</button>
+            <button class="chip" data-range="week">按周</button>
+            <button class="chip" data-range="month">按月</button>
+            <button class="chip" data-range="year">按年</button>
+            <button class="chip" data-range="custom">自定义</button>
+          </div>
+          </div>
+          <div class="fl" style="margin-top:10px" id="oper-range-pickers" hidden><label>筛选</label>
+            <select class="sel w200" id="oper-week" title="按周：周一为一周起点，本周截至昨日" hidden></select>
+            <select class="sel w140" id="oper-month" title="按月：整月（本月截至昨日）" hidden></select>
+            <select class="sel w120" id="oper-year" title="按年：整年（本年截至昨日）" hidden></select>
+            <input type="date" class="inp w140" id="oper-start" title="自定义起始日（含）" hidden>
+            <span hidden>至</span>
+            <input type="date" class="inp w140" id="oper-end" title="自定义截止日（含）" hidden>
+            <button class="btn btn-primary" id="btn-oper-apply" hidden>应用</button>
+          </div>
+          <div class="alert info">
+            <svg class="ico"><use href="#i-info"/></svg>
+            指标口径：操作次数/操作成员数为日汇总区间合计（环比 vs 上一等长周期）；预警 R2=单成员单日同一类型超阈值（高）、R3=某类型全公司单日总量超阈值（中，「全公司」口径）；操作类型码枚举待首次真实数据校准，校准前显示「类型 N」。
+          </div>
+        </div>
+        <div id="oper-an-wrap"><div class="empty" style="padding:40px 0">加载中…</div></div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="card-hd"><div class="card-title">操作预警<small>R2/R3 触发记录 · 同日同规则同成员去重 · 状态：未处理/已处理</small></div>
+            <span class="tag neutral" id="oper-alert-total">共 0 条</span></div>
+          <div class="filters">
+            <div class="fl"><label>状态</label>
+              <select class="sel w120" id="oper-alert-status">
+                <option value="">全部</option>
+                <option value="pending">待处置</option>
+                <option value="claimed">已认领</option>
+                <option value="done">已处理</option>
+                <option value="ignored">已忽略</option>
+              </select>
+            </div>
+            <div class="fl"><label>级别</label>
+              <select class="sel w120" id="oper-alert-level">
+                <option value="">全部</option>
+                <option value="high">高（R2）</option>
+                <option value="mid">中（R3）</option>
+              </select>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" onclick="operAlertSearch()">查询</button>
+            </div>
+          </div>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr>
+            <th>日期</th><th>规则</th><th style="min-width:120px">成员</th><th>部门</th><th>级别</th><th style="min-width:220px">触发明细</th><th>状态</th>
+          </tr></thead><tbody id="tb-oper-alert"><tr><td colspan="7"><div class="empty">加载中…</div></td></tr></tbody></table></div>
+          <div class="pager">
+            <button class="pg-btn" onclick="operAlertGo(-1)" id="oper-alert-prev">‹</button>
+            <span id="oper-alert-cur-page">1 / 1</span>
+            <button class="pg-btn" onclick="operAlertGo(1)" id="oper-alert-next">›</button></div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="card-hd"><div class="card-title">操作明细<small>逐条操作日志（(操作时间) 索引倒序）· 补拉追溯用，聚合口径看上方日汇总</small></div>
+            <div style="display:flex;gap:10px;align-items:center"><span class="tag neutral" id="oper-detail-total">共 0 条</span>
+            <button class="btn" onclick="operExportCsv()">导出 CSV</button></div></div>
+          <div class="filters">
+            <div class="fl"><label>操作类型</label><select class="sel w140" id="oper-detail-type"><option value="">全部类型</option></select></div>
+            <div class="fl"><label>成员</label><select class="sel w160" id="oper-detail-member"><option value="">全部成员</option></select></div>
+            <div class="fl"><label>成员姓名</label><input class="inp w140" id="oper-detail-kw" placeholder="姓名关键字"></div>
+            <div class="fl"><label>所属门店</label><select class="sel w140" id="oper-detail-store"><option value="">全部门店</option></select></div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" onclick="operDetailSearch()">查询</button>
+              <button class="btn" onclick="operDetailReset()">重置</button>
+            </div>
+          </div>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr>
+            <th>操作时间</th><th style="min-width:120px">成员</th><th>所属门店</th><th>部门</th><th>类型</th><th style="min-width:240px">记录摘要</th>
+          </tr></thead><tbody id="tb-oper-detail"><tr><td colspan="6"><div class="empty">加载中…</div></td></tr></tbody></table></div>
+          <div class="pager">
+            <button class="pg-btn" onclick="operDetailGo(-1)" id="oper-detail-prev">‹</button>
+            <span id="oper-detail-cur-page">1 / 1</span>
+            <button class="pg-btn" onclick="operDetailGo(1)" id="oper-detail-next">›</button>
+            <label class="pg-extra">每页 <select class="sel pg-size" id="oper-detail-size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
+            <label class="pg-extra">跳页 <input class="inp pg-jump" id="oper-detail-jump" type="number" min="1" placeholder="页" title="输入页码回车跳转"></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪e 数据统计 → 预警中心（W8） ==================== -->
+      <section class="page" id="page-alert">
+        <div class="card" id="card-rules">
+          <div class="card-hd">
+            <div class="card-title">预警规则<small>指标 × 维度 × 阈值 × 周期；同规则同周期命中只通知一次（去重）；统计同步落库后自动评估</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-alert-eval"><svg class="ico"><use href="#i-refresh"/></svg>立即评估</button>
+              <button class="btn btn-primary" id="btn-rule-new"><svg class="ico"><use href="#i-plus"/></svg>新建规则</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:150px">规则名</th><th>指标</th><th>维度</th><th>阈值</th><th>周期</th><th>生效范围</th><th>通知对象</th><th>状态</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-rules"><tr><td colspan="9"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="alert info" style="margin-top:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            评估口径：day 规则取统计日当日聚合；近 N 日规则取以统计日为终点的滑动窗口；命中后自动生成站内通知（预警记录），未处理即未读。
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">预警记录<small>站内通知列表；<b id="alert-unread">0</b> 条未处理（未读）</small></div>
+            <button class="btn" id="btn-alert-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>状态</label>
+              <select class="sel w120" id="alert-status">
+                <option value="">全部</option>
+                <option value="0">待处置</option>
+                <option value="3">已认领</option>
+                <option value="1">已处理</option>
+                <option value="2">已忽略</option>
+              </select>
+            </div>
+            <div class="fl"><label>命中日期</label>
+              <div class="dr">
+                <input type="date" class="inp w140" id="alert-date-start">
+                <span>至</span>
+                <input type="date" class="inp w140" id="alert-date-end">
+              </div>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-alert-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-alert-reset">重置</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:150px">规则名</th><th>指标</th><th>命中维度</th><th>命中值 vs 阈值</th><th>命中日期</th><th>周期</th><th>状态</th><th>触发时间</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-alerts"><tr><td colspan="9"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="alert-total">共 0 条</span>
+            <button class="pg-btn" id="alert-prev">‹</button>
+            <span id="alert-cur">1 / 1</span>
+            <button class="pg-btn" id="alert-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪f 客户分配 → 待分配池 + 记录（W9） ==================== -->
+      <!-- ============ P1 轻量操作预警（2026-11-30，独立权限 wecom:alertcenter:*） ============ -->
+      <section class="page" id="page-operalert">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">成员操作预警<small>R2/R3 触发记录（数据源=成员操作日志，每日 04:00 随同步评估）· 同日同规则同成员去重</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <button class="btn" id="btn-oa-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-3" style="margin-top:12px" id="oa-kpis">
+            <div class="kpi"><div class="kpi-label">未处理预警</div><div class="kpi-num">—</div><div class="kpi-sub">区间内 status=pending</div></div>
+            <div class="kpi"><div class="kpi-label">高级别未处理</div><div class="kpi-num">—</div><div class="kpi-sub">R2 单成员单日同类超限</div></div>
+            <div class="kpi"><div class="kpi-label">已处理</div><div class="kpi-num">—</div><div class="kpi-sub">区间内 status=done</div></div>
+          </div>
+          <div class="alert info" style="margin-top:12px" id="oa-threshold-info">
+            <svg class="ico"><use href="#i-info"/></svg>
+            当前生效阈值加载中…
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="card-hd"><div class="card-title">预警列表<small>区间=近 7 天（截至昨日）· R3「全公司」口径 userid 为哨兵</small></div>
+            <span class="tag neutral" id="oa-total">共 0 条</span></div>
+          <div class="filters">
+            <div class="fl"><label>状态</label>
+              <select class="sel w120" id="oa-status">
+                <option value="">全部</option>
+                <option value="pending">待处置</option>
+                <option value="claimed">已认领</option>
+                <option value="done">已处理</option>
+                <option value="ignored">已忽略</option>
+              </select>
+            </div>
+            <div class="fl"><label>级别</label>
+              <select class="sel w120" id="oa-level">
+                <option value="">全部</option>
+                <option value="high">高（R2）</option>
+                <option value="mid">中（R3）</option>
+              </select>
+            </div>
+            <div class="fl"><label>月份</label>
+              <select class="sel w130" id="oa-month">
+                <option value="">全部月份</option>
+              </select>
+            </div>
+            <div class="fl"><label>门店</label>
+              <select class="sel w150" id="oa-store">
+                <option value="">全部门店</option>
+              </select>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-oa-search">查询</button>
+              <button class="btn" id="btn-oa-reset">重置</button>
+            </div>
+          </div>
+          <div class="tbl-wrap"><table class="tbl"><thead><tr>
+            <th>日期</th><th>规则</th><th style="min-width:120px">成员</th><th>部门</th><th>级别</th><th style="min-width:220px">触发明细</th><th>状态</th><th>操作</th>
+          </tr></thead><tbody id="tb-oa"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody></table></div>
+          <div class="pager">
+            <button class="pg-btn" id="oa-prev">‹</button>
+            <span id="oa-cur-page">1 / 1</span>
+            <button class="pg-btn" id="oa-next">›</button></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-transfers">
+        <!-- 离职继承监控总览（V1.2 FR-OFF-001：待继承存量 + 处置速度 + 缺口榜） -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">离职继承监控<small>待继承存量（与待分配池同口径）· 近 30 天转移完成量 · 交接缺口榜 top 20</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-trsum-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新监控</button>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-6">
+            <div class="kpi"><div class="kpi-label">离职成员</div><div class="kpi-num" id="trsum-resigned">—</div><div class="kpi-sub">通讯录快照 status=0，发现滞后于实际离职</div></div>
+            <div class="kpi"><div class="kpi-label">待继承客户</div><div class="kpi-num" id="trsum-cust">—</div><div class="kpi-sub">离职成员名下有效跟进关系</div></div>
+            <div class="kpi"><div class="kpi-label">待继承群</div><div class="kpi-num" id="trsum-group">—</div><div class="kpi-sub">离职成员为群主的有效群</div></div>
+            <div class="kpi"><div class="kpi-label">近30天客户继承</div><div class="kpi-num" id="trsum-dc">—</div><div class="kpi-sub">转移成功才计（受理中不计）</div></div>
+            <div class="kpi"><div class="kpi-label">近30天群转移</div><div class="kpi-num" id="trsum-dg">—</div><div class="kpi-sub">转移成功才计</div></div>
+            <div class="kpi"><div class="kpi-label">待继承总量</div><div class="kpi-num" id="trsum-total">—</div><div class="kpi-sub">待继承客户 + 待继承群</div></div>
+          </div>
+          <div class="tbl-wrap" style="margin-top:12px">
+            <div class="card-title" style="padding:0 0 6px">交接缺口榜<small>按待继承总量降序 top 20（零缺口离职成员不显示）</small></div>
+            <table class="tbl">
+              <thead><tr>
+                <th style="width:60px">排名</th><th style="min-width:120px">离职成员</th><th>userid</th>
+                <th class="num">待继承客户</th><th class="num">待继承群</th><th class="num">待继承总量</th>
+              </tr></thead>
+              <tbody id="tb-trsum-gap"><tr><td colspan="6"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">待分配池<small>离职成员（通讯录同步 status=0）名下的有效客户与客户群；行级=离职成员在可见域内</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-pool-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" id="btn-transfer-new"><svg class="ico"><use href="#i-plus"/></svg>分配向导</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-top:0">
+            <svg class="ico"><use href="#i-info"/></svg>
+            分配是高危写操作：逐客户结果如实回显（企微 errcode 0/81051=成功）；仅成功项本地即时转接，失败项原跟进关系保持不变。
+          </div>
+          <div class="tbl-wrap" style="margin-top:12px">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:120px">离职成员</th><th>userid</th><th>待分配客户数</th><th>待转移群数</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-resigned"><tr><td colspan="5"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="tbl-wrap" style="margin-top:12px">
+            <div class="card-title" style="padding:0 0 6px">待分配客户<small>离职成员名下的有效跟进关系</small></div>
+            <table class="tbl">
+              <thead><tr>
+                <th>客户</th><th>external_userid</th><th>离职跟进人</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-pool-cust"><tr><td colspan="4"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="tbl-wrap" style="margin-top:12px">
+            <div class="card-title" style="padding:0 0 6px">待转移客户群<small>离职成员为群主的有效群</small></div>
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:160px">群名称</th><th>chat_id</th><th>成员数</th><th>离职群主</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-pool-group"><tr><td colspan="5"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">转移记录<small>客户/群转移逐项留痕（含企微逐客户 errcode）；行级=转移双方成员在可见域内</small></div>
+            <button class="btn" id="btn-trrec-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>类型</label>
+              <select class="sel w120" id="trrec-type">
+                <option value="">全部</option>
+                <option value="customer">客户继承</option>
+                <option value="group">客户群转移</option>
+              </select>
+            </div>
+            <div class="fl"><label>状态</label>
+              <select class="sel w120" id="trrec-status">
+                <option value="">全部</option>
+                <option value="done">成功</option>
+                <option value="failed">失败</option>
+                <option value="pending">受理中</option>
+              </select>
+            </div>
+            <div class="fl"><label>移交方</label>
+              <input class="inp w140" id="trrec-from" placeholder="成员 userid">
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-trrec-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-trrec-reset">重置</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="width:80px">类型</th><th style="min-width:110px">对象</th><th>移交方</th><th>接替方</th>
+                <th style="width:70px">状态</th><th style="width:90px">errcode</th><th>错误信息</th><th style="width:150px">时间</th>
+              </tr></thead>
+              <tbody id="tb-trrec"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="trrec-total">共 0 条</span>
+            <button class="pg-btn" id="trrec-prev">‹</button>
+            <span id="trrec-cur">1 / 1</span>
+            <button class="pg-btn" id="trrec-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪g 客户分配 → 获客活码（W9） ==================== -->
+      <section class="page" id="page-contactway">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">渠道活码（联系我）<small>新增/修改/删除实时写回企微（add/update/del_contact_way），本地不脱离企微创建活码；二维码由企微返回后回显</small></div>
+            <button class="btn btn-primary" id="btn-cway-new"><svg class="ico"><use href="#i-plus"/></svg>新建活码</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="width:72px">二维码</th><th style="min-width:130px">名称</th><th>类型</th><th>使用成员</th>
+                <th style="width:100px">渠道标记</th><th>自动标签</th><th style="width:70px">状态</th><th style="min-width:150px">操作</th>
+              </tr></thead>
+              <tbody id="tb-cway"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="alert info" style="margin-top:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            口径：活码配置项 type（1 单人 / 2 多人）、scene（1 单聊 / 2 群聊）；「免验证」开启后客户扫码无需确认直接加上成员；自动标签为可选扩展字段（企微 auto_add_tag）。
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪b 客户管理 → 企业标签库（W5） ==================== -->
+      <section class="page" id="page-tags">
+        <!-- 筛选：门店和关键字同时作用在企业标签、规则组标签两部分。状态只作用在企业标签。 -->
+        <div class="card">
+          <div class="filters">
+            <div class="fl"><label>门店</label>
+              <select class="sel w200" id="taglib-store">
+                <option value="">全部</option>
+              </select>
+            </div>
+            <div class="fl"><label>关键字</label>
+              <input class="inp w160" id="taglib-kw" placeholder="标签名 / 分组名">
+            </div>
+            <div class="fl"><label>企业标签状态</label>
+              <select class="sel w120" id="taglib-status">
+                <option value="">有效</option>
+                <option value="0">已删除</option>
+              </select>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-taglib-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn" id="btn-taglib-reset">重置</button>
+            </div>
+          </div>
+          <div class="taglib-metrics" id="taglib-summary">
+            <span><b id="taglib-base-num">—</b> <span id="taglib-base-label">名有效客户（占比分母）</span></span>
+          </div>
+          <div class="tip" style="margin-top:6px">企业标签和规则组标签是两份数据：企业标签来自企业微信标签库，规则组标签来自客户详情，两者分开统计。选「全部」时人数为 0 的也列出；选了门店后，这个门店人数为 0 的不列出。</div>
+        </div>
+
+        <!-- 第一部分：企业标签 -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">企业标签库<small>企业微信标签库里的标签，按分组列出。客户增量结束时按已落库的跟进标签重算人数，每周日 19:00 从企业微信全量更新。</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-taglib-export">导出企业标签 CSV</button>
+              <button class="btn" id="btn-taglib-sync"><svg class="ico"><use href="#i-refresh"/></svg>同步标签库</button>
+              <button class="btn btn-primary" id="btn-taglib-new"><svg class="ico"><use href="#i-plus"/></svg>新建标签</button>
+            </div>
+          </div>
+          <div class="taglib-metrics">
+            <span><b id="taglib-group-num">—</b> 个分组</span>
+            <span><b id="taglib-tag-num">—</b> 个企业标签</span>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="taglib-tbl">
+              <thead><tr>
+                <th style="min-width:120px">所属分组</th>
+                <th>企业标签</th>
+                <th class="num">打标客户数</th>
+                <th class="num">占有效客户比</th>
+                <th style="min-width:72px">状态</th>
+                <th style="width:72px"></th>
+              </tr></thead>
+              <tbody id="taglib-groups"><tr><td colspan="6"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 第二部分：规则组标签 -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">规则组标签<small>客户详情里读回来的规则组标签，只有名称，没有标签 ID 和分组。人数覆盖已经读过客户详情的客户，读到的客户越多越全。</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-rule-export">导出规则组标签 CSV</button>
+            </div>
+          </div>
+          <div class="taglib-metrics">
+            <span><b id="taglib-rule-num">—</b> 个规则组标签</span>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="rule-tbl">
+              <thead><tr>
+                <th>规则组标签</th>
+                <th class="num">打标客户数</th>
+                <th class="num">占有效客户比</th>
+              </tr></thead>
+              <tbody id="tb-rule"><tr><td colspan="3"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 分布分析（V1.2 FR-SEG-001：企业标签的打标分布/覆盖率/孤儿标签，总部视角） -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">企业标签分布分析<small id="tagana-sub">只统计企业标签。规则组标签在上面单独一张表。跟上面的门店筛选是同一批。</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-tagana-export">导出 CSV</button>
+              <button class="btn" id="btn-tagana-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新分析</button>
+            </div>
+          </div>
+          <div class="kpi-grid kpi-4">
+            <div class="kpi"><div class="kpi-label">有效客户基数</div><div class="kpi-num" id="tagana-total">—</div><div class="kpi-sub" id="tagana-base-sub">客户状态有效。选「全部」是全部有效客户；选了门店只算这个门店</div></div>
+            <div class="kpi"><div class="kpi-label">已打企业标签客户</div><div class="kpi-num" id="tagana-tagged">—</div><div class="kpi-sub">≥1 个企业标签的去重客户（含标签库未收录的孤儿引用）</div></div>
+            <div class="kpi"><div class="kpi-label">企业标签覆盖率</div><div class="kpi-num" id="tagana-cov">—</div><div class="kpi-sub">本地维护侧口径，与企微侧不可互校</div></div>
+            <div class="kpi"><div class="kpi-label">孤儿标签</div><div class="kpi-num" id="tagana-orphan">—</div><div class="kpi-sub">分布命中但标签库已删/未同步（提示同步缺口）</div></div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="tagana-tbl">
+              <thead><tr>
+                <th style="min-width:140px">标签组</th>
+                <th>企业标签</th>
+                <th class="num">打标客户数</th>
+                <th class="num">占基数比</th>
+              </tr></thead>
+              <tbody id="tb-tagana"><tr><td colspan="4"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="alert info" style="margin-top:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            口径说明：人数来自已落库的客户标签（各跟进关系上标签的并集），打开页面不向企业微信现查。客户属于某门店，是指有一条有效跟进，跟进成员落在这个门店或其下级部门。流失客户不计入。选「全部」时人数为 0 的企业标签也列出；选了门店后，这个门店人数为 0 的不列出。导出 CSV 与当前表格是同一批数据行。规则组标签不在这张表里，见上面的「规则组标签」。
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 组织权限 → 组织架构 ==================== -->
+      <section class="page" id="page-orgchart">
+        <div class="org-stats" id="org-stats">
+          <div class="org-stat"><b id="org-stat-dept">0</b><span>部门</span></div>
+          <div class="org-stat"><b id="org-stat-store">0</b><span>门店</span></div>
+          <div class="org-stat"><b id="org-stat-member">0</b><span>在职人次</span></div>
+        </div>
+        <div class="org-layout">
+          <div class="card org-tree-card">
+            <div class="card-hd">
+              <div class="card-title">企业微信组织架构<small>仅同步部门 20003053 及其全部下级</small></div>
+              <button class="btn" id="btn-org-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+            <input class="inp" id="org-kw" placeholder="搜索部门名称 / 企微部门ID" style="width:100%;margin-bottom:10px">
+            <div id="org-tree"><div class="empty">加载中…</div></div>
+          </div>
+          <div class="card org-member-card">
+            <div class="card-hd">
+              <div class="card-title">部门成员<small id="org-member-sub">请选择左侧部门</small></div>
+              <div class="fl">
+                <input class="inp w160" id="org-member-kw" placeholder="姓名 / 账号">
+                <select class="sel w120" id="org-member-status">
+                  <option value="">全部状态</option>
+                  <option value="1" selected>在职</option>
+                  <option value="0">离职</option>
+                </select>
+                <button class="btn" id="btn-org-member-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead><tr>
+                  <th>姓名</th><th>账号</th><th>职位</th><th>所属部门</th><th>负责人</th><th>手机号</th><th>状态</th>
+                </tr></thead>
+                <tbody id="tb-org-member"><tr><td colspan="7"><div class="empty">选择左侧部门查看成员</div></td></tr></tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span id="org-member-total">共 0 条</span>
+              <button class="pg-btn" id="org-member-prev">‹</button>
+              <span id="org-member-cur">1 / 1</span>
+              <button class="pg-btn" id="org-member-next">›</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ① 组织权限 → 部门与门店 ==================== -->
+      <section class="page" id="page-dept">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">部门与门店映射<small>门店 = 部门树上标记 is_store 的节点，映射关系本地维护，同步不覆盖</small></div>
+            <button class="btn" id="btn-dept-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            门店维度由「部门-门店」本地映射聚合，用于后续门店维度的数据统计与预警；一个部门仅可映射一家门店（多部门可共用同一门店名归一）。
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:240px">部门名称</th><th>企微部门ID</th><th>成员数</th>
+                <th>门店标记</th><th>门店名称</th><th>状态</th><th>最近同步</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-dept"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">成员列表<small id="member-sub">全部部门</small></div>
+            <div class="fl">
+              <input class="inp w160" id="member-kw" placeholder="姓名 / 账号">
+              <select class="sel w120" id="member-status">
+                <option value="">全部状态</option><option value="1">在职</option><option value="0">离职</option>
+              </select>
+              <button class="btn" id="btn-member-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>姓名</th><th>账号</th><th>职位</th><th>所属部门</th><th>负责人</th><th>手机号</th><th>状态</th><th>最近同步</th>
+              </tr></thead>
+              <tbody id="tb-member"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="member-total">共 0 条</span>
+            <button class="pg-btn" id="member-prev">‹</button>
+            <span id="member-cur">1 / 1</span>
+            <button class="pg-btn" id="member-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ② 系统管理 → 企微接入配置（自 config.html 迁移） ==================== -->
+      <section class="page" id="page-config">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:16px">企微接入配置<small>密钥采用 AES-256-GCM 信封加密（KEK/DEK）存储，仅超级管理员可见</small></div>
+          <div class="frow">
+            <label class="req">企业 CorpID</label>
+            <div class="fctl"><input class="inp" id="cfg-corpid" placeholder="请输入企业微信 CorpID" maxlength="64" style="width:100%;max-width:420px"></div>
+          </div>
+          <div class="frow">
+            <label class="req">自建应用 Secret</label>
+            <div class="fctl">
+              <div class="secret-wrap">
+                <input class="inp" id="cfg-secret2" type="password" placeholder="请输入自建应用 Secret" maxlength="255" autocomplete="new-password">
+                <button class="eye" id="eye2" type="button" title="显示/隐藏" onclick="toggleEye('cfg-secret2','eye2')"><svg><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="tip">用于客户/群/标签/群发等。企微后台：将本应用加入「客户联系 → 可调用接口的应用」，并配置应用可见范围、企业可信 IP。</div>
+            </div>
+          </div>
+          <div class="frow">
+            <label class="req">应用 AgentId</label>
+            <div class="fctl"><input class="inp" id="cfg-agentid" placeholder="请输入自建应用 AgentId" maxlength="32" style="width:180px"></div>
+          </div>
+          <div class="frow">
+            <label>通讯录同步 Secret</label>
+            <div class="fctl">
+              <div class="secret-wrap">
+                <input class="inp" id="cfg-secret1" type="password" placeholder="可选：管理工具 → 通讯录同步 → Secret" maxlength="255" autocomplete="new-password">
+                <button class="eye" id="eye1" type="button" title="显示/隐藏" onclick="toggleEye('cfg-secret1','eye1')"><svg><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="tip">仅用于通讯录写入类任务（预留）。企微官方策略（文档 96079）已禁止通讯录同步助手从新 IP 读取通讯录详情，部门/成员同步读取一律走上方自建应用 Secret（需应用具备通讯录读取权限 + 企业可信 IP）。</div>
+            </div>
+          </div>
+          <div class="frow">
+            <label>回调 Token</label>
+            <div class="fctl">
+              <div class="secret-wrap">
+                <input class="inp" id="cfg-cbtoken" type="password" placeholder="请输入企微后台「接收消息」配置的回调 Token（可选）" maxlength="64" autocomplete="new-password">
+                <button class="eye" id="eye4" type="button" title="显示/隐藏" onclick="toggleEye('cfg-cbtoken','eye4')"><svg><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="tip">T4 客户变更事件接收验签用；与 EncodingAESKey 成对配置，留空保留原值</div>
+            </div>
+          </div>
+          <div class="frow">
+            <label>回调 EncodingAESKey</label>
+            <div class="fctl">
+              <div class="secret-wrap">
+                <input class="inp" id="cfg-cbaeskey" type="password" placeholder="请输入 43 字符 EncodingAESKey（可选）" maxlength="64" autocomplete="new-password">
+                <button class="eye" id="eye5" type="button" title="显示/隐藏" onclick="toggleEye('cfg-cbaeskey','eye5')"><svg><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="tip">事件报文 AES 解密用；未配置时事件端点 503 明示未启用</div>
+            </div>
+          </div>
+          <div class="frow">
+            <label>备注</label>
+            <div class="fctl"><input class="inp" id="cfg-remark" placeholder="选填，如「主环境」" maxlength="255" style="width:100%;max-width:420px"></div>
+          </div>
+          <div class="frow">
+            <label></label>
+            <div class="fctl">
+              <div class="btn-row">
+                <button class="btn" id="btn-testconn"><span class="spin"></span>测试连通</button>
+                <button class="btn btn-primary" id="btn-save"><span class="spin"></span>保存配置</button>
+              </div>
+              <div class="alert" id="save-result" style="display:none"></div>
+              <div class="conn-box" id="conn-box">
+                <div id="conn-items"></div>
+                <div class="conn-total" id="conn-total"></div>
+              </div>
+              <div class="tip" style="margin-top:14px">已保存过的 Secret / AgentId 留空表示保留原值；修改后立即生效并写入审计记录。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="margin-bottom:12px">密钥轮换<small>轮换后新密钥立即启用，旧密钥灰度保留、可回溯</small></div>
+          <div class="frow">
+            <label class="req">轮换类型</label>
+            <div class="fctl">
+              <select class="sel w180" id="rot-type">
+                <option value="app">自建应用 Secret</option>
+                <option value="contact">通讯录同步 Secret</option>
+              </select>
+            </div>
+          </div>
+          <div class="frow">
+            <label class="req">新 Secret</label>
+            <div class="fctl">
+              <div class="secret-wrap">
+                <input class="inp" id="rot-secret" type="password" placeholder="请输入企微后台生成的新 secret" maxlength="255" autocomplete="new-password">
+                <button class="eye" id="eye3" type="button" title="显示/隐藏" onclick="toggleEye('rot-secret','eye3')"><svg><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="frow">
+            <label>备注</label>
+            <div class="fctl"><input class="inp" id="rot-remark" placeholder="选填，如「例行季度轮换」" maxlength="255" style="width:100%;max-width:420px"></div>
+          </div>
+          <div class="frow">
+            <label></label>
+            <div class="fctl">
+              <div class="btn-row"><button class="btn btn-primary" id="btn-rotate"><span class="spin"></span>执行轮换</button></div>
+              <div class="alert" id="rot-result" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="margin-bottom:12px">密钥轮换与变更记录</div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>时间</th><th>操作</th><th>类型</th><th>操作人</th><th>结果</th><th>备注</th></tr></thead>
+              <tbody id="tb-history"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="pg-total">共 0 条</span>
+            <button class="pg-btn" id="pg-prev">‹</button>
+            <span id="pg-cur">1 / 1</span>
+            <button class="pg-btn" id="pg-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ②.5 系统管理 → 会话存档 ==================== -->
+      <section class="page" id="page-archive">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">存档配置<small>Secret/私钥信封加密落库；RSA 公钥需上传至企微管理后台「会话存档」；publickey_ver 对应公钥版本</small></div>
+            <button class="btn" id="btn-arch-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            前置条件：企业微信管理后台「管理工具 → 会话存档」已开通。保存配置后，将启用版本的 RSA 公钥上传至企微管理后台（生成并替换公钥时注意版本对应）；配置就绪后每 5 分钟的定时同步即可正常拉取。
+          </div>
+          <div class="tbl-wrap" style="margin-bottom:16px">
+            <table class="tbl">
+              <thead><tr><th>配置名称</th><th>公钥版本</th><th>存档 Secret</th><th>RSA 公钥</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
+              <tbody id="tb-arch-cfg"><tr><td colspan="7"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="card-title" style="margin-bottom:12px">保存配置</div>
+          <div class="frow">
+            <label class="req">配置名称</label>
+            <div class="fctl"><input class="inp" id="arch-name" placeholder="如「主环境」" maxlength="64" style="width:220px"></div>
+          </div>
+          <div class="frow">
+            <label class="req">存档 Secret</label>
+            <div class="fctl">
+              <div class="secret-wrap">
+                <input class="inp" id="arch-secret" type="password" placeholder="企微管理后台 → 管理工具 → 会话存档 → Secret" maxlength="255" autocomplete="new-password">
+                <button class="eye" id="arch-eye1" type="button" title="显示/隐藏" onclick="toggleEye('arch-secret','arch-eye1')"><svg><use href="#i-eye"/></svg></button>
+              </div>
+              <div class="tip">首次配置必填；已配置后留空表示保留原值。</div>
+            </div>
+          </div>
+          <div class="frow">
+            <label>RSA 私钥</label>
+            <div class="fctl">
+              <textarea class="inp" id="arch-privkey" rows="4" placeholder="留空：由服务端自动生成 RSA-2048 密钥对；如企微后台已上传自有公钥，则粘贴对应私钥（PEM）" style="width:100%;max-width:640px;font-family:monospace;font-size:12px"></textarea>
+            </div>
+          </div>
+          <div class="frow">
+            <label>备注</label>
+            <div class="fctl"><input class="inp" id="arch-remark" placeholder="选填" maxlength="255" style="width:100%;max-width:420px"></div>
+          </div>
+          <div class="frow">
+            <label></label>
+            <div class="fctl">
+              <div class="btn-row"><button class="btn btn-primary" id="btn-arch-save"><span class="spin"></span>保存配置</button></div>
+              <div class="alert" id="arch-save-result" style="display:none"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">存档员工<small>同步范围：名单非空时仅落库所选员工参与的会话；名单为空时同步全部存档数据。员工需已在企微管理后台「会话存档」可见范围内</small></div>
+            <div class="fl">
+              <input class="inp w160" id="arch-kw" placeholder="账号 / 姓名">
+              <select class="sel w120" id="arch-status">
+                <option value="">全部状态</option><option value="1">启用</option><option value="0">停用</option>
+              </select>
+              <button class="btn" id="btn-arch-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+              <button class="btn btn-primary" id="btn-arch-add"><svg class="ico"><use href="#i-org"/></svg>添加员工</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>姓名</th><th>账号</th><th>存档范围</th><th>状态</th><th>备注</th><th>添加时间</th><th>操作</th></tr></thead>
+              <tbody id="tb-arch-member"><tr><td colspan="7"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="archm-total">共 0 条</span>
+            <button class="pg-btn" id="archm-prev">‹</button>
+            <span id="archm-cur">1 / 1</span>
+            <button class="pg-btn" id="archm-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ③ 系统管理 → 同步任务管理 ==================== -->
+      <section class="page" id="page-sync">
+        <div class="card" id="schedjobs-card">
+          <div class="card-hd">
+            <div class="card-title">定时任务<small>服务启动时注册的自动调度；状态以最近一次运行为准，可手动立即执行（后台运行，进度见下方任务列表）</small></div>
+            <button class="btn" id="btn-schedjobs-refresh"><span class="spin"></span><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>任务</th><th>触发方式</th><th>周期</th><th>下次运行</th>
+                <th>最近运行</th><th>状态</th><th>成功 / 失败 / 总数</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-schedjobs"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" id="init-card">
+          <div class="card-hd">
+            <div class="card-title">客户初始化<small>60 万规模化首建：≤100 成员/分片批量拉取，断点续跑；进度 = 完成分片/总片数</small></div>
+            <button class="btn btn-primary" id="btn-cust-init"><span class="spin"></span><svg class="ico"><use href="#i-refresh"/></svg>启动客户初始化</button>
+          </div>
+          <div id="init-progress" style="display:none">
+            <div class="init-progress-row">
+              <span class="progress" style="flex:1"><span class="bar" id="init-bar" style="width:0%"></span></span>
+              <span id="init-pct" style="min-width:52px;text-align:right;font-weight:600">0%</span>
+              <span class="tip" style="margin:0" id="init-eta"></span>
+              <button class="btn btn-sm" id="btn-cust-resume" style="display:none">续跑失败分片</button>
+            </div>
+            <div class="init-stat-row" id="init-stats"></div>
+            <div class="tbl-wrap" style="margin-top:8px">
+              <table class="tbl">
+                <thead><tr><th>分片</th><th>成员数</th><th>状态</th><th>尝试次数</th><th>错误</th><th>开始</th><th>结束</th></tr></thead>
+                <tbody id="tb-initshards"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="delta-card">
+          <div class="card-hd">
+            <div class="card-title">客户增量同步<small>externalcontact/list 轻量对比：新增对批量落库 / 解除对软删 / 无变化零写库；与客户初始化互斥，定时每 30 分钟自动执行</small></div>
+            <button class="btn btn-primary" id="btn-cust-delta"><span class="spin"></span><svg class="ico"><use href="#i-refresh"/></svg>立即增量同步</button>
+          </div>
+          <div class="tip" id="delta-info" style="margin:0">尚未执行过增量同步</div>
+        </div>
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">同步任务管理<small>手动触发后台执行；定时调度为后续版本接入</small></div>
+            <button class="btn btn-primary" id="btn-sync-contact"><span class="spin"></span><svg class="ico"><use href="#i-refresh"/></svg>手动同步通讯录</button>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>任务类型</label>
+              <select class="sel w160" id="flt-type">
+                <option value="">全部类型</option><option value="contact">通讯录</option>
+                <option value="customer">客户</option><option value="customer_init">客户初始化</option>
+                <option value="customer_delta">客户增量</option>
+                <option value="groups">客户群</option><option value="tags">标签</option><option value="stat">统计</option>
+                <option value="stats">行为统计</option><option value="group_stats">客户群统计</option><option value="oper_log">成员操作日志</option>
+              </select>
+            </div>
+            <div class="fl"><label>状态</label>
+              <select class="sel w120" id="flt-status">
+                <option value="">全部状态</option><option value="running">执行中</option>
+                <option value="success">成功</option><option value="partial">部分成功</option><option value="failed">失败</option>
+              </select>
+            </div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-sync-search"><svg class="ico"><use href="#i-search"/></svg>查询</button>
+              <button class="btn" id="btn-sync-reset">重置</button>
+            </div>
+            <span class="tip" style="margin:0 0 0 4px" id="sync-refresh-hint"></span>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>任务ID</th><th>类型</th><th>触发方式</th><th>状态</th><th>进度</th>
+                <th>成功 / 失败 / 总数</th><th>开始时间</th><th>耗时</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-synctask"><tr><td colspan="9"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="sync-total">共 0 条</span>
+            <button class="pg-btn" id="sync-prev">‹</button>
+            <span id="sync-cur">1 / 1</span>
+            <button class="pg-btn" id="sync-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ④ 系统管理 → 用户管理（W3，admin 可见） ==================== -->
+      <section class="page" id="page-users">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">用户管理<small>后台登录账号与角色/数据范围配置（仅超级管理员可见），写操作全程审计</small></div>
+            <button class="btn btn-primary" id="btn-user-create"><span class="spin"></span><svg class="ico"><use href="#i-org"/></svg>新增用户</button>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            「数据范围」默认继承角色档位，可为单个账号单独覆盖（SELF/DEPT/SUB/ALL）；「部门根（企微ID）」用于 DEPT/SUB 档位的可见域计算；「企微账号」绑定后 SELF 档位仅可见本人名下数据。
+          </div>
+          <div class="filters">
+            <div class="fl"><label>角色</label>
+              <select class="sel w160" id="user-role-filter">
+                <option value="">全部角色</option>
+              </select>
+            </div>
+            <div class="fl"><input class="inp w160" id="user-kw" placeholder="用户名 / 备注关键字"></div>
+            <div class="filter-actions">
+              <button class="btn btn-primary" id="btn-user-search"><svg class="ico"><use href="#i-search"/></svg>查询</button>
+              <button class="btn" id="btn-user-reset">重置</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>ID</th><th>用户名</th><th>角色</th><th>数据范围</th><th>企微账号</th><th>部门根（企微ID）</th>
+                <th>状态</th><th>备注</th><th>创建时间</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-user"><tr><td colspan="10"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="user-total">共 0 条</span>
+            <button class="pg-btn" id="user-prev">‹</button>
+            <span id="user-cur">1 / 1</span>
+            <button class="pg-btn" id="user-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ④b 系统管理 → 角色权限配置（PRD §3.10，system:role:read 可见） ==================== -->
+      <section class="page" id="page-roles">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">角色权限配置<small>「角色 → 权限点」可配置（仅超级管理员），数据可见域独立维护；内置角色不可删除，admin 管理入口权限受末位保护</small></div>
+            <div id="role-toolbar" style="display:flex;gap:8px">
+              <button class="btn" id="btn-role-create"><svg class="ico"><use href="#i-plus"/></svg>新增角色</button>
+              <button class="btn btn-primary" id="btn-role-save"><span class="spin"></span><svg class="ico"><use href="#i-ok"/></svg>保存权限</button>
+            </div>
+          </div>
+          <div class="role-layout">
+            <div class="role-side">
+              <div id="role-list"><div class="empty" style="padding:40px 0">加载中…</div></div>
+            </div>
+            <div class="perm-side">
+              <div class="perm-hd">
+                <span class="perm-hd-title" id="role-title">—</span>
+                <div class="fl"><label>数据可见域</label>
+                  <select class="sel w160" id="role-scope"><option value="SELF">本人 SELF</option><option value="DEPT">本部门 DEPT</option><option value="SUB">部门及下属 SUB</option><option value="ALL">全部 ALL</option></select>
+                </div>
+                <span id="role-actions"></span>
+              </div>
+              <div id="perm-box"><div class="empty" style="padding:40px 0">加载中…</div></div>
+              <div class="tip">勾选即授予该权限点，保存后即时生效；权限点清单与后端 RBAC 权限点字典一致（单一事实来源）。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ④c 系统管理 → 操作审计（V1.0 M3，system:audit:read 可见） ==================== -->
+      <section class="page" id="page-audit">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">操作审计<small>后台账号数据访问台账（谁看了 / 导出了 / 越权被拒），只追加不可删改；与企微成员操作日志、登录审计相互独立</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <button class="btn" id="btn-audit-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" id="btn-audit-export"><svg class="ico"><use href="#i-doc"/></svg>导出 CSV</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            记录范围：敏感详情页加载（客户/客户群/群发/朋友圈/同步任务/角色/接入配置）、台账 CSV 导出、无权限访问被拒（越权尝试）。导出动作自身也会写入台账。
+          </div>
+          <div class="filters">
+            <div class="fl"><label>动作</label>
+              <select class="sel w140" id="audit-action">
+                <option value="">全部动作</option>
+                <option value="view">查看敏感页</option>
+                <option value="export">导出数据</option>
+                <option value="deny">越权被拒</option>
+              </select>
+            </div>
+            <div class="fl"><input class="inp w160" id="audit-username" placeholder="操作人用户名（模糊）"></div>
+            <div class="fl"><label>起</label><input type="date" class="inp w140" id="audit-start"></div>
+            <div class="fl"><label>至</label><input type="date" class="inp w140" id="audit-end" title="截止日（含当天）"></div>
+            <div class="filter-actions">
+              <button class="btn" id="btn-audit-search"><svg class="ico"><use href="#i-search"/></svg>查询</button>
+              <button class="btn" id="btn-audit-reset">重置</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>ID</th><th>操作时间</th><th>操作人</th><th>动作</th><th>目标</th>
+                <th>范围 / 参数摘要</th><th>来源 IP</th><th>备注</th>
+              </tr></thead>
+              <tbody id="tb-audit"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="audit-total">共 0 条</span>
+            <button class="pg-btn" id="audit-prev">‹</button>
+            <span id="audit-cur">1 / 1</span>
+            <button class="pg-btn" id="audit-next">›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⑤ 系统管理 → 数据库连接配置（W10，admin 可见） ==================== -->
+      <section class="page" id="page-dbconfig">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">数据库连接配置<small>MySQL 连接参数集中管理；启用后重启服务生效（v1 不做热切换）</small></div>
+            <button class="btn btn-primary" id="btn-dbcfg-create"><span class="spin"></span><svg class="ico"><use href="#i-gear"/></svg>新增配置</button>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg><span id="dbcfg-source-text">当前生效来源：读取中…</span>
+          </div>
+          <div class="alert info" style="margin-bottom:12px">
+            <svg class="ico"><use href="#i-info"/></svg>
+            目标 MySQL 需提前建库：CREATE DATABASE IF NOT EXISTS scrm DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+            密码信封加密落库，永不回显明文。启用/停用均为「保存 + 重启生效」，当前进程连接不受影响。
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>ID</th><th>配置名称</th><th>类型</th><th>主机:端口</th><th>库名</th>
+                <th>账号</th><th>密码</th><th>连接池</th><th>状态</th><th>最近测连</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-dbcfg"><tr><td colspan="11"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⑤f 系统管理 → 报表订阅（V1.2-3 FR-REPORT-001，wecom:report:manage） ==================== -->
+      <section class="page" id="page-reports">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">报表订阅<small>定时邮件报表（本期：T-1 全司 KPI 运营日报）；发送服务走服务器 SMTP（env SCRM_SMTP_*），本页不回显任何 SMTP 凭据</small></div>
+            <div class="card-actions">
+              <button class="btn" id="btn-rep-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" id="btn-rep-new"><svg class="ico"><use href="#i-plus"/></svg>新建订阅</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-top:0">
+            <svg class="ico"><use href="#i-info"/></svg>
+            口径说明：每日订阅在计划时刻后 15 分钟内由扫描任务发送（当日只发一次，重复扫描不重发）；每周订阅仅周一发送；「测试发送」立即发送一期日报验证 SMTP 链路并回写最近发送状态；发送失败原因见状态列（如 SMTP 未配置）。
+          </div>
+          <div class="tbl-wrap" style="margin-top:12px">
+            <table class="tbl">
+              <thead><tr>
+                <th style="min-width:140px">订阅名称</th><th>报表类型</th><th>周期</th><th>发送时刻</th>
+                <th>收件人</th><th>状态</th><th>最近发送</th><th>结果说明</th><th style="min-width:180px">操作</th>
+              </tr></thead>
+              <tbody id="tb-reports"><tr><td colspan="9"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⑥ 系统管理 → 客户变更事件（W10 T4，admin 可见） ==================== -->
+      <section class="page" id="page-events">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">客户变更事件<small>企微 change_external_contact 回调落表与消费状态；先落表后回 success（5s 超时约束），消费幂等可重放</small></div>
+            <button class="btn" id="btn-events-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="filters">
+            <div class="fl"><label>状态</label>
+              <select class="sel w160" id="evt-status">
+                <option value="">全部状态</option><option value="pending">待消费</option>
+                <option value="processed">已处理</option><option value="failed">失败</option>
+                <option value="skipped">跳过</option>
+              </select>
+            </div>
+            <div class="fl"><label>事件类型</label>
+              <select class="sel w200" id="evt-type">
+                <option value="">全部类型</option><option value="add_external_contact">新增客户</option>
+                <option value="add_half_external_contact">新增客户(半)</option>
+                <option value="edit_external_contact">编辑客户</option>
+                <option value="del_external_contact">删除客户</option>
+                <option value="del_follow_user">删除跟进成员</option>
+                <option value="transfer_success">接替成功</option>
+                <option value="transfer_fail">接替失败</option>
+              </select>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th>ID</th><th>类型</th><th>客户</th><th>成员</th><th>状态</th><th>重试</th><th>错误</th><th>处理时间</th><th>接收时间</th><th>操作</th></tr></thead>
+              <tbody id="tb-events"><tr><td colspan="10"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pg" style="display:flex;align-items:center;gap:10px;justify-content:flex-end;margin-top:10px">
+            <span id="evt-pg-total" style="color:var(--text-3);font-size:12px">共 0 条</span>
+            <button class="pg-btn" id="evt-prev">‹</button>
+            <span id="evt-pg-cur" style="color:var(--text-3);font-size:12px">1 / 1</span>
+            <button class="pg-btn" id="evt-next">›</button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- ============ 用户创建/编辑弹窗（W3） ============ -->
+<div class="mask" id="m-user">
+  <div class="modal w600">
+    <div class="m-hd"><span id="user-modal-title">新增用户</span><button class="m-x" onclick="closeModal('m-user')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">用户名</label>
+        <div class="fctl"><input class="inp" id="u-username" maxlength="64" placeholder="登录用户名（唯一）" style="width:100%"></div>
+      </div>
+      <div class="frow" id="row-u-password"><label class="req">初始密码</label>
+        <div class="fctl">
+          <input class="inp" id="u-password" type="password" maxlength="64" placeholder="8-64 位，创建后可由管理员重置" autocomplete="new-password" style="width:100%">
+          <div class="tip">PBKDF2 哈希落库，明文不回显</div>
+        </div>
+      </div>
+      <div class="frow"><label class="req">角色</label>
+        <div class="fctl">
+          <select class="sel w180" id="u-role">
+            <option value="">加载中…</option>
+          </select>
+        </div>
+      </div>
+      <div class="frow"><label>数据范围</label>
+        <div class="fctl">
+          <select class="sel w180" id="u-scope"><option value="ROLE">继承角色（默认）</option><option value="SELF">本人 SELF</option><option value="DEPT">本部门 DEPT</option><option value="SUB">部门及下属 SUB</option><option value="ALL">全部 ALL</option></select>
+          <span id="u-scope-hint" class="tip"></span>
+        </div>
+      </div>
+      <div class="frow"><label>企微账号</label>
+        <div class="fctl">
+          <input class="inp" id="u-wecom" maxlength="64" placeholder="绑定企微成员 userid（如 zhangsan，可空）" style="width:100%">
+          <div class="tip">SELF 档位仅可见该成员本人名下数据</div>
+        </div>
+      </div>
+      <div class="frow"><label>部门根</label>
+        <div class="fctl">
+          <input class="inp" id="u-dept" type="number" placeholder="本部门根企微部门 id（DEPT/SUB 可见域用，可空）" style="width:100%">
+          <div class="tip">DEPT=本部门成员；SUB=本部门+全部子孙部门</div>
+        </div>
+      </div>
+      <div class="frow" id="row-u-status"><label>状态</label>
+        <div class="fctl">
+          <select class="sel w180" id="u-status">
+            <option value="1">启用</option><option value="0">停用</option>
+          </select>
+        </div>
+      </div>
+      <div class="frow"><label>备注</label>
+        <div class="fctl"><input class="inp" id="u-remark" maxlength="255" placeholder="选填" style="width:100%"></div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-user')">取消</button>
+      <button class="btn btn-primary" id="btn-user-save">保存用户</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 新增角色弹窗（PRD §3.10 R-03） ============ -->
+<div class="mask" id="m-role">
+  <div class="modal w420">
+    <div class="m-hd"><span>新增角色</span><button class="m-x" onclick="closeModal('m-role')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">角色编码</label>
+        <div class="fctl">
+          <input class="inp" id="r-code" maxlength="32" placeholder="小写字母开头，如 store_service" style="width:100%">
+          <div class="tip">2-32 位，小写字母/数字/下划线；创建后不可修改，删除后不可复用</div>
+        </div>
+      </div>
+      <div class="frow"><label class="req">角色名称</label>
+        <div class="fctl"><input class="inp" id="r-name" maxlength="32" placeholder="2-32 位，如 门店客服" style="width:100%"></div>
+      </div>
+      <div class="frow"><label>数据可见域</label>
+        <div class="fctl">
+          <select class="sel w180" id="r-scope"><option value="SELF">本人 SELF</option><option value="DEPT">本部门 DEPT</option><option value="SUB">部门及下属 SUB</option><option value="ALL">全部 ALL</option></select>
+        </div>
+      </div>
+      <div class="frow"><label>备注</label>
+        <div class="fctl"><input class="inp" id="r-remark" maxlength="255" placeholder="选填" style="width:100%"></div>
+      </div>
+      <div class="tip" style="margin-left:130px">创建后默认无任何权限点，请在右侧矩阵勾选后点「保存权限」</div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-role')">取消</button>
+      <button class="btn btn-primary" id="btn-role-create-save">创建角色</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 重置用户密码弹窗（W3） ============ -->
+<!-- V1.05 FR-ALERT-001：预警闭环处置共用弹层（W8 / 操作预警 / 朋友圈预警三源共用） -->
+<div class="mask" id="m-alertdisp">
+  <div class="modal w600">
+    <div class="m-hd"><span id="ad-title">预警处置</span><button class="m-x" onclick="closeModal('m-alertdisp')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label>预警内容</label>
+        <div class="fctl"><div class="cell-sub" id="ad-info" style="word-break:break-all">—</div></div>
+      </div>
+      <div class="frow"><label class="req">处置动作</label>
+        <div class="fctl">
+          <select class="sel" id="ad-action" style="width:100%">
+            <option value="resolve">处理完成（已处理）</option>
+          </select>
+          <div class="tip">待处置可认领 / 处理 / 忽略；已认领可处理 / 忽略；已忽略不允许重开</div>
+        </div>
+      </div>
+      <div class="frow"><label>处置说明</label>
+        <div class="fctl">
+          <textarea class="inp" id="ad-note" rows="3" maxlength="255" placeholder="忽略时必填原因；其余动作选填" style="width:100%"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-alertdisp')">取消</button>
+      <button class="btn btn-primary" id="ad-btn-ok">确认处置</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 指标口径说明弹窗（feat/metric-help）：点指标旁小问号弹出，屏幕居中 ============ -->
+<div class="mask" id="m-metric">
+  <div class="modal w480" role="dialog" aria-modal="true" aria-labelledby="m-metric-title">
+    <div class="m-hd"><span id="m-metric-title">指标口径</span><button class="m-x" onclick="closeMetric()" aria-label="关闭"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="m-metric-body"></div>
+    <div class="m-ft"><button class="btn" onclick="closeMetric()">关闭</button></div>
+  </div>
+</div>
+<div class="mask" id="m-userpwd">
+  <div class="modal w420">
+    <div class="m-hd"><span id="userpwd-title">重置密码</span><button class="m-x" onclick="closeModal('m-userpwd')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">新密码</label>
+        <div class="fctl">
+          <input class="inp" id="np-password" type="password" maxlength="64" placeholder="8-64 位" autocomplete="new-password" style="width:100%">
+          <div class="tip">重置成功后该用户全部会话立即吊销，需重新登录</div>
+        </div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-userpwd')">取消</button>
+      <button class="btn btn-primary" id="btn-userpwd-save">确认重置</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 数据库连接配置弹窗（W10） ============ -->
+<div class="mask" id="m-dbcfg">
+  <div class="modal w600">
+    <div class="m-hd"><span id="dbcfg-modal-title">新增数据库配置</span><button class="m-x" onclick="closeModal('m-dbcfg')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">配置名称</label>
+        <div class="fctl"><input class="inp" id="db-name" maxlength="64" placeholder="如：生产 MySQL" style="width:100%"></div>
+      </div>
+      <div class="frow"><label class="req">类型</label>
+        <div class="fctl"><select class="sel" id="db-type" style="width:100%"><option value="mysql">MySQL</option></select></div>
+      </div>
+      <div class="frow" id="row-db-host"><label class="req">主机</label>
+        <div class="fctl"><input class="inp" id="db-host" maxlength="128" placeholder="127.0.0.1" style="width:100%"></div>
+      </div>
+      <div class="frow" id="row-db-port"><label class="req">端口</label>
+        <div class="fctl"><input class="inp" id="db-port" type="number" value="3306" min="1" max="65535" style="width:100%"></div>
+      </div>
+      <div class="frow"><label class="req">库名</label>
+        <div class="fctl">
+          <input class="inp" id="db-database" maxlength="64" placeholder="scrm" style="width:100%">
+          <div class="tip">MySQL 库需提前以 utf8mb4 建库</div>
+        </div>
+      </div>
+      <div class="frow" id="row-db-username"><label class="req">账号</label>
+        <div class="fctl"><input class="inp" id="db-username" maxlength="64" placeholder="scrm_app" autocomplete="off" style="width:100%"></div>
+      </div>
+      <div class="frow" id="row-db-password"><label>密码</label>
+        <div class="fctl">
+          <input class="inp" id="db-password" type="password" maxlength="255" placeholder="编辑时留空=保留原密码" autocomplete="new-password" style="width:100%">
+          <div class="tip">信封加密落库，保存时自动测试连接</div>
+        </div>
+      </div>
+      <div class="frow"><label>连接池</label>
+        <div class="fctl"><input class="inp" id="db-pool" type="number" value="10" min="1" max="100" style="width:100%"></div>
+      </div>
+      <div class="frow"><label>备注</label>
+        <div class="fctl"><input class="inp" id="db-remark" maxlength="255" style="width:100%"></div>
+      </div>
+      <div class="alert" id="dbcfg-modal-alert"></div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-dbcfg')">取消</button>
+      <button class="btn btn-primary" id="btn-dbcfg-save"><span class="spin"></span>保存（自动测连）</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 客户详情弹窗（W4） ============ -->
+<div class="mask" id="m-custdetail">  <div class="modal w880">
+    <div class="m-hd"><span>客户详情 <span class="tag success" id="cust-detail-status">正常</span></span><button class="m-x" onclick="closeModal('m-custdetail')" aria-label="关闭客户详情"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="cust-detail-body" tabindex="-1"></div>
+    <div class="m-ft">
+      <button class="btn btn-primary" onclick="closeModal('m-custdetail')">关闭</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 打标签弹窗（W5：候选仅来自企业标签库，确认后写回企微） ============ -->
+<div class="mask" id="m-tag">
+  <div class="modal w460">
+    <div class="m-hd"><span id="tag-modal-title">打标签</span><button class="m-x" onclick="closeModal('m-tag')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="alert info" style="margin-bottom:12px">
+        <svg class="ico"><use href="#i-info"/></svg>标签来自企业微信企业标签库，确认后写回企业微信；已勾选为当前标签，取消勾选即移除。
+      </div>
+      <div class="frow"><label>跟进成员</label>
+        <div class="fctl"><select class="sel" id="tag-mark-member" style="width:100%"></select>
+        <div class="tip">经该成员写回企微（须与其存在有效跟进关系）。</div></div>
+      </div>
+      <div id="tag-mark-body" style="margin-top:10px;max-height:340px;overflow:auto"></div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-tag')">取消</button>
+      <button class="btn btn-primary" id="btn-tag-mark-ok">确认写回</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 客户本地备注弹窗（W5：不写回企微） ============ -->
+<div class="mask" id="m-remark">
+  <div class="modal w460">
+    <div class="m-hd"><span id="remark-modal-title">客户备注</span><button class="m-x" onclick="closeModal('m-remark')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label>跟进成员</label>
+        <div class="fctl"><select class="sel" id="remark-member" style="width:100%"></select></div>
+      </div>
+      <div class="frow"><label>备注内容</label>
+        <div class="fctl"><textarea class="inp" id="remark-text" style="height:110px" maxlength="500" placeholder="请输入跟进备注（≤500 字）"></textarea>
+        <div class="tip">此备注仅本系统内可见，不写回企业微信。</div></div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-remark')">取消</button>
+      <button class="btn" id="btn-remark-clear">清空备注</button>
+      <button class="btn btn-primary" id="btn-remark-save">保存备注</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 群标签维护弹窗（G-01：本地标签，整体替换） ============ -->
+<div class="mask" id="m-grouptag">
+  <div class="modal w460">
+    <div class="m-hd"><span>群标签</span><button class="m-x" onclick="closeModal('m-grouptag')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label>群名称</label>
+        <div class="fctl"><span id="grouptag-name" class="cell-main">—</span></div>
+      </div>
+      <div class="frow"><label>标签</label>
+        <div class="fctl"><input class="inp" id="grouptag-input" style="width:100%" maxlength="200" placeholder="多个标签用顿号/逗号分隔，如：VIP、高意向">
+        <div class="tip">仅本系统内可见（企微群接口不提供标签），保存为整体替换；最多 20 个，单个 ≤32 字。</div></div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-grouptag')">取消</button>
+      <button class="btn btn-primary" id="btn-grouptag-save">保存标签</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 新建企业标签弹窗（W5：写回企微并回显） ============ -->
+<div class="mask" id="m-newtag">
+  <div class="modal w420">
+    <div class="m-hd"><span>新建标签</span><button class="m-x" onclick="closeModal('m-newtag')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">选择分组</label>
+        <div class="fctl"><select class="sel" id="newtag-group" style="width:100%"></select>
+        <div class="tip">企业微信要求标签必须归属标签组，请选择分组；新建分组请在企业微信管理后台操作后同步标签库。</div></div>
+      </div>
+      <div class="frow"><label class="req">标签名</label>
+        <div class="fctl"><input class="inp" id="newtag-name" maxlength="30" placeholder="2-30 个字符">
+        <div class="tip">新建后实时写回企业微信企业标签库。</div></div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-newtag')">取消</button>
+      <button class="btn btn-primary" id="btn-newtag-ok">确认新建</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 客户群详情弹窗（W6：成员含内部/外部身份徽标 + unionid 脱敏） ============ -->
+<div class="mask" id="m-groupdetail">
+  <div class="modal w880">
+    <div class="m-hd"><span>客户群详情</span><button class="m-x" onclick="closeModal('m-groupdetail')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="group-detail-body"></div>
+    <div class="m-ft">
+      <button class="btn btn-primary" onclick="closeModal('m-groupdetail')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 新建群发任务弹窗（W7：4 步向导 类型→圈选→内容→发送者） ============ -->
+<div class="mask" id="m-msgnew">
+  <div class="modal w640">
+    <div class="m-hd"><span id="msgnew-title">新建群发任务</span><button class="m-x" onclick="closeModal('m-msgnew')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="steps" style="display:flex;gap:6px;margin-bottom:14px">
+        <span class="tag primary" id="msg-step-1">① 类型</span>
+        <span class="tag neutral" id="msg-step-2">② 圈选</span>
+        <span class="tag neutral" id="msg-step-3">③ 内容</span>
+        <span class="tag neutral" id="msg-step-4">④ 发送者</span>
+      </div>
+      <!-- 步骤 1：类型 -->
+      <div id="msgnew-p1">
+        <div class="frow"><label class="req">任务名称</label>
+          <div class="fctl"><input class="inp" id="msgnew-name" maxlength="64" placeholder="1-64 个字符" style="width:100%">
+          <div class="tip">任务名称仅本系统内展示。</div></div>
+        </div>
+        <div class="frow"><label class="req">群发类型</label>
+          <div class="fctl">
+            <label style="margin-right:18px"><input type="radio" name="msgnew-ctype" value="single" checked> 发客户（单聊）</label>
+            <label><input type="radio" name="msgnew-ctype" value="group"> 发客户群（群聊）</label>
+            <div class="tip">发客户群时发送成员必须恰好 1 人（企微接口 sender 为单一成员）。</div>
+          </div>
+        </div>
+      </div>
+      <!-- 步骤 2：圈选 -->
+      <div id="msgnew-p2" style="display:none">
+        <div class="frow"><label class="req">圈选方式</label>
+          <div class="fctl"><select class="sel" id="msgnew-ttype" style="width:100%">
+            <option value="specify">指定目标（单发精确圈选）</option>
+            <option value="tag">按标签圈选（企微侧筛选）</option>
+            <option value="all">全部客户（企微侧圈选）</option>
+          </select>
+          <div class="tip">指定目标受行级可见域过滤；标签/全部由企业微信侧按跟进关系圈选。</div></div>
+        </div>
+        <div class="frow" id="msgnew-specify-row"><label class="req" id="msgnew-specify-label">目标客户</label>
+          <div class="fctl"><textarea class="inp" id="msgnew-targets" style="height:130px" placeholder="每行一个 external_userid（≤1 万）"></textarea>
+          <div class="tip" id="msgnew-specify-tip">圈选客户须在可见域内且被发送成员跟进；超出部分自动过滤，全部无效将拒绝创建。</div></div>
+        </div>
+        <div class="frow" id="msgnew-tag-row" style="display:none"><label class="req">标签组</label>
+          <div class="fctl"><textarea class="inp" id="msgnew-tags" style="height:110px" placeholder="每行一组标签 id（逗号分隔）；组内 OR、组间 AND&#10;例：&#10;etxxxx1,etxxxx2&#10;etxxxx3"></textarea>
+          <div class="tip">标签圈选由企业微信按「同组 OR、不同组 AND」筛选，本地不预过滤。</div></div>
+        </div>
+      </div>
+      <!-- 步骤 3：内容 -->
+      <div id="msgnew-p3" style="display:none">
+        <div class="frow"><label class="req">文本内容</label>
+          <div class="fctl"><textarea class="inp" id="msgnew-text" style="height:130px" maxlength="2000" placeholder="群发文本（UTF-8 ≤4000 字节）"></textarea>
+          <div class="tip">文本与附件至少一项；文本按字节计数（中文每字 3 字节）。</div></div>
+        </div>
+        <div class="frow"><label>附件 JSON</label>
+          <div class="fctl"><textarea class="inp" id="msgnew-atts" style="height:110px" placeholder='附件数组 JSON，≤9 个，如：[{"msgtype":"link","title":"活动详情","url":"https://…"}]'></textarea>
+          <div class="tip">类型支持 image / link / miniprogram / video / file；字段以接口清单 §3.5 为准。</div></div>
+        </div>
+        <div class="frow"><label>允许成员重选</label>
+          <div class="fctl">
+            <button type="button" class="sw on" id="msgnew-allow" aria-label="允许成员自行选择客户发送开关"></button>
+            <span class="tip" style="margin:0 0 0 8px">开启后发送成员可在企微客户端自行勾选客户</span>
+          </div>
+        </div>
+      </div>
+      <!-- 步骤 4：发送者 -->
+      <div id="msgnew-p4" style="display:none">
+        <div class="frow"><label class="req">发送成员</label>
+          <div class="fctl"><textarea class="inp" id="msgnew-senders" style="height:110px" placeholder="每行一个企微成员 userid（须在职且在可见域内）"></textarea>
+          <div class="tip">发客户群时仅支持 1 人；发客户可多人（按跟进关系派发）。</div></div>
+        </div>
+        <div class="alert info"><svg class="ico"><use href="#i-info"/></svg>
+          创建即调用企业微信 add_msg_template；如当月频控超限将弹出风险确认。任务创建后进入「待成员确认」状态。
+        </div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-msgnew')">取消</button>
+      <button class="btn" id="btn-msgnew-prev" style="display:none">上一步</button>
+      <button class="btn btn-primary" id="btn-msgnew-next">下一步</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 群发任务详情弹窗（W7：三要素统计 + 成员状态 + 触达明细） ============ -->
+<div class="mask" id="m-msgdetail">
+  <div class="modal w880">
+    <div class="m-hd"><span>群发任务详情</span><button class="m-x" onclick="closeModal('m-msgdetail')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="msg-detail-body"></div>
+    <div class="m-ft" style="justify-content:space-between;align-items:center">
+      <span class="tip" style="margin:0" id="msgdetail-pageinfo"></span>
+      <span style="display:flex;gap:6px">
+        <button class="btn sm" id="msgdetail-prev">‹</button>
+        <button class="btn sm" id="msgdetail-next">下一页 ›</button>
+        <button class="btn" id="btn-msgdetail-cancel">取消任务</button>
+        <button class="btn btn-primary" id="btn-msgdetail-refresh">刷新回执</button>
+        <button class="btn" onclick="closeModal('m-msgdetail')">关闭</button>
+      </span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 频控风险确认弹窗（W7：409 → force 重试） ============ -->
+<div class="mask" id="m-msgrisk">
+  <div class="modal w480">
+    <div class="m-hd"><span>频控风险确认</span><button class="m-x" onclick="closeModal('m-msgrisk')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="msgrisk-body"></div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-msgrisk')">返回调整</button>
+      <button class="btn btn-primary" id="btn-msgrisk-force">仍要创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 朋友圈新建弹窗（P-02，moment §10.2：单页表单） ============ -->
+<div class="mask" id="m-newmoment">
+  <div class="modal w640">
+    <div class="m-hd"><span>新建朋友圈任务</span><button class="m-x" onclick="closeModal('m-newmoment')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">任务名</label>
+        <div class="fctl"><input class="inp" id="momentnew-name" maxlength="64" placeholder="1-64 个字符；留空自动取文案前 20 字" style="width:100%">
+        <div class="tip">仅本系统内展示；留空时提交自动取文案前 20 字命名。</div></div>
+      </div>
+      <div class="frow"><label>文案</label>
+        <div class="fctl"><textarea class="inp" id="momentnew-text" style="height:130px;width:100%" maxlength="2000" placeholder="朋友圈文案（≤2000 字 / ≤4000 字节）"></textarea>
+        <div class="tip">≤2000 字 / ≤4000 字节；与附件至少一项（企微 41089）· <span id="momentnew-text-count">0 字 / 0 字节</span></div></div>
+      </div>
+      <div class="frow"><label class="req">附件类型</label>
+        <div class="fctl">
+          <label style="margin-right:14px"><input type="radio" name="momentnew-atttype" value="none" checked> 无附件</label>
+          <label style="margin-right:14px"><input type="radio" name="momentnew-atttype" value="image"> 图片</label>
+          <label style="margin-right:14px"><input type="radio" name="momentnew-atttype" value="video"> 视频</label>
+          <label><input type="radio" name="momentnew-atttype" value="link"> 链接</label>
+          <div class="tip">企微硬约束：附件三选一不可混用（图片≤9 / 视频 1 / 链接 1）；链接需标题+URL+封面图。</div>
+        </div>
+      </div>
+      <div class="frow" id="momentnew-image-row" style="display:none"><label class="req">图片</label>
+        <div class="fctl">
+          <input type="file" id="momentnew-image-file" accept=".jpg,.jpeg,.png" multiple style="display:none">
+          <button type="button" class="btn sm" id="btn-momentnew-image">+ 添加图片</button>
+          <span class="tip" style="margin:0 0 0 8px">JPG/PNG ≤10MB/张；长边 ≤10800px、短边 ≤1080px；最多 9 张</span>
+        </div>
+      </div>
+      <div class="frow" id="momentnew-video-row" style="display:none"><label class="req">视频</label>
+        <div class="fctl">
+          <input type="file" id="momentnew-video-file" accept=".mp4" style="display:none">
+          <button type="button" class="btn sm" id="btn-momentnew-video">+ 添加视频</button>
+          <span class="tip" style="margin:0 0 0 8px">MP4 ≤10MB、≤30 秒；仅 1 个</span>
+        </div>
+      </div>
+      <div class="frow" id="momentnew-link-row" style="display:none"><label class="req">链接</label>
+        <div class="fctl">
+          <input class="inp" id="momentnew-link-title" maxlength="64" placeholder="链接标题（≤64 字，必填）" style="width:100%">
+          <input class="inp" id="momentnew-link-url" placeholder="https://…（必填）" style="width:100%;margin-top:8px">
+          <div style="margin-top:8px;display:flex;align-items:center;gap:8px">
+            <input type="file" id="momentnew-linkcover-file" accept=".jpg,.jpeg,.png" style="display:none">
+            <button type="button" class="btn sm" id="btn-momentnew-linkcover">+ 封面图</button>
+            <span class="tip" style="margin:0">JPG/PNG ≤10MB（必填，企微 41006）</span>
+          </div>
+        </div>
+      </div>
+      <div class="frow" id="momentnew-attlist-row" style="display:none"><label>已上传素材</label>
+        <div class="fctl"><div id="momentnew-attlist"></div></div>
+      </div>
+      <div class="frow"><label class="req">执行成员</label>
+        <div class="fctl"><textarea class="inp" id="momentnew-senders" style="height:110px;width:100%" placeholder="每行一个企微成员 userid（须在职且在可见域内；≤100 人）"></textarea>
+        <div class="tip">须为在职成员且在您的数据可见域内；任务提交后由成员在企微客户端确认发表。</div></div>
+      </div>
+      <div class="frow"><label>可见标签</label>
+        <div class="fctl">
+          <div id="momentnew-tags"><div class="empty">加载中…</div></div>
+          <div class="tip">仅企业客户标签（type=1）；不选=对执行成员的全部客户可见。</div>
+        </div>
+      </div>
+      <div class="frow"><label>谁执行 · 谁可见</label>
+        <div class="fctl"><div id="momentnew-preview" class="moment-preview">请至少选择 1 名执行成员</div></div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-newmoment')">取消</button>
+      <button class="btn btn-primary" id="btn-momentnew-ok">提交</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 朋友圈任务详情弹窗（P-03，moment §10.3：三要素 + 成员状态 + 送达明细） ============ -->
+<div class="mask" id="m-momentdetail">
+  <div class="modal w880">
+    <div class="m-hd"><span>朋友圈任务详情</span><button class="m-x" onclick="closeModal('m-momentdetail')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="moment-detail-body"></div>
+    <div class="m-ft" style="justify-content:space-between;align-items:center">
+      <span class="tip" style="margin:0" id="momentdetail-pageinfo"></span>
+      <span style="display:flex;gap:6px">
+        <button class="btn sm" id="momentdetail-prev">‹</button>
+        <button class="btn sm" id="momentdetail-next">下一页 ›</button>
+        <button class="btn" id="btn-momentdetail-refresh">刷新回执</button>
+        <button class="btn" onclick="closeModal('m-momentdetail')">关闭</button>
+      </span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 预警规则编辑弹窗（W8：指标/维度/阈值/周期/范围/通知对象） ============ -->
+<div class="mask" id="m-rule">
+  <div class="modal w560">
+    <div class="m-hd"><span id="rule-modal-title">新建预警规则</span><button class="m-x" onclick="closeModal('m-rule')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">规则名称</label>
+        <div class="fctl"><input class="inp" id="r-name" maxlength="64" placeholder="1-64 个字符" style="width:100%"></div>
+      </div>
+      <div class="frow"><label class="req">监控指标</label>
+        <div class="fctl"><select class="sel" id="r-metric" style="width:100%">
+          <option value="negative_feedback">客户删除/拉黑次数</option>
+          <option value="new_contact">新增客户数</option>
+        </select></div>
+      </div>
+      <div class="frow"><label class="req">统计维度</label>
+        <div class="fctl"><select class="sel" id="r-dimension" style="width:100%">
+          <option value="store">按门店聚合</option>
+          <option value="member">按成员</option>
+        </select>
+        <div class="tip">门店=统计行按归属门店 GROUP BY；成员=逐成员判定。</div></div>
+      </div>
+      <div class="frow"><label class="req">阈值方向</label>
+        <div class="fctl" style="display:flex;gap:10px;align-items:center">
+          <select class="sel w100" id="r-compare">
+            <option value=">=">≥ 阈值触发</option>
+            <option value="<=">≤ 阈值触发</option>
+          </select>
+          <input class="inp w160" id="r-threshold" type="number" min="0" placeholder="阈值（≥0）">
+        </div>
+      </div>
+      <div class="frow"><label class="req">统计周期</label>
+        <div class="fctl" style="display:flex;gap:10px;align-items:center">
+          <select class="sel w140" id="r-period">
+            <option value="day">当日</option>
+            <option value="n_days">近 N 日窗口</option>
+          </select>
+          <input class="inp w160" id="r-period-n" type="number" min="2" max="180" placeholder="N（2-180，n_days 必填）">
+        </div>
+      </div>
+      <div class="frow"><label>生效范围</label>
+        <div class="fctl"><textarea class="inp" id="r-scope" style="height:80px" placeholder="每行一个：门店维度=门店部门 id；成员维度=成员 userid；留空=全部范围"></textarea>
+        <div class="tip">限定规则仅在该范围内聚合判定；留空表示全范围。</div></div>
+      </div>
+      <div class="frow"><label class="req">通知对象</label>
+        <div class="fctl"><textarea class="inp" id="r-targets" style="height:80px" placeholder="每行一个后台用户名；单独一行 * 表示全员"></textarea>
+        <div class="tip">命中后生成站内通知；仅通知对象（及预警配置权限）可见。</div></div>
+      </div>
+      <div class="frow"><label>启用状态</label>
+        <div class="fctl">
+          <button type="button" class="sw on" id="r-status" aria-label="规则启用开关"></button>
+          <span class="tip" style="margin:0 0 0 8px">停用的规则不参与评估（自动/手动均不评估）</span>
+        </div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-rule')">取消</button>
+      <button class="btn btn-primary" id="btn-rule-save">保存规则</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 分配向导弹窗（W9：离职分配 / 在职转接 / 群转移 + 逐项结果） ============ -->
+<div class="mask" id="m-transfer">
+  <div class="modal w640">
+    <div class="m-hd"><span id="tr-modal-title">分配向导</span><button class="m-x" onclick="closeModal('m-transfer')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="tr-tabs">
+        <button class="tr-tab on" data-trtab="resigned" id="tr-tab-resigned">离职分配</button>
+        <button class="tr-tab" data-trtab="active" id="tr-tab-active">在职转接</button>
+        <button class="tr-tab" data-trtab="group" id="tr-tab-group">群转移</button>
+      </div>
+      <div id="tr-body">
+        <div class="frow"><label class="req" id="tr-from-label">移交方（离职成员）</label>
+          <div class="fctl"><select class="sel" id="tr-from" style="width:100%"><option value="">加载中…</option></select></div>
+        </div>
+        <div class="frow"><label class="req" id="tr-to-label">接替成员</label>
+          <div class="fctl"><select class="sel" id="tr-to" style="width:100%"><option value="">加载中…</option></select>
+          <div class="tip">接替成员须为在职成员；在职转接时企微要求其已是该客户联系人（本地预校验）。</div></div>
+        </div>
+        <div class="frow"><label class="req" id="tr-objs-label">客户列表</label>
+          <div class="fctl"><textarea class="inp" id="tr-objs" style="height:110px" placeholder="每行一个 external_userid（客户）/ chat_id（群）"></textarea>
+          <div class="tip" id="tr-objs-tip">每行一个客户 external_userid；可从待分配池点击「分配」自动带入。</div></div>
+        </div>
+        <div class="frow" id="tr-msg-row"><label>开场白</label>
+          <div class="fctl"><input class="inp" id="tr-msg" maxlength="200" placeholder="接替成功后发给客户的欢迎语（可选）" style="width:100%"></div>
+        </div>
+      </div>
+      <div id="tr-result" style="display:none">
+        <div class="tr-rt-sum" id="tr-result-sum"></div>
+        <table class="minitbl">
+          <thead><tr>
+            <th style="width:170px" id="tr-rt-obj-h">客户</th><th style="width:70px">结果</th><th style="width:80px">errcode</th><th>说明</th>
+          </tr></thead>
+          <tbody id="tr-result-body"></tbody>
+        </table>
+        <div class="tip" style="margin-top:6px">仅成功项已做本地即时转接；失败项原跟进关系保持不变，可修正后重试。</div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-transfer')">关闭</button>
+      <button class="btn btn-primary" id="btn-transfer-submit">执行转移</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 渠道活码编辑弹窗（W9：写回企微 add/update_contact_way） ============ -->
+<div class="mask" id="m-cway">
+  <div class="modal w560">
+    <div class="m-hd"><span id="cway-modal-title">新建渠道活码</span><button class="m-x" onclick="closeModal('m-cway')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">活码名称</label>
+        <div class="fctl"><input class="inp" id="cw-name" maxlength="64" placeholder="1-64 个字符（存企微备注字段）" style="width:100%"></div>
+      </div>
+      <div class="frow"><label class="req">类型</label>
+        <div class="fctl" style="display:flex;gap:10px">
+          <select class="sel w140" id="cw-type">
+            <option value="1">单人</option>
+            <option value="2">多人（随机分配）</option>
+          </select>
+          <select class="sel w140" id="cw-scene">
+            <option value="1">单聊</option>
+            <option value="2">群聊</option>
+          </select>
+        </div>
+      </div>
+      <div class="frow"><label class="req">使用成员</label>
+        <div class="fctl"><textarea class="inp" id="cw-users" style="height:90px" placeholder="每行一个成员 userid；多人类型扫码后随机分配给其中一人"></textarea></div>
+      </div>
+      <div class="frow"><label>渠道标记</label>
+        <div class="fctl"><input class="inp" id="cw-state" maxlength="64" placeholder="字母/数字/下划线，用于回流统计（可选）" style="width:100%"></div>
+      </div>
+      <div class="frow"><label>自动标签</label>
+        <div class="fctl"><textarea class="inp" id="cw-tags" style="height:70px" placeholder="每行一个企业标签 id，扫码添加后自动打标（可选）"></textarea></div>
+      </div>
+      <div class="frow"><label>免验证</label>
+        <div class="fctl">
+          <button type="button" class="sw on" id="cw-skipverify" aria-label="免验证开关"></button>
+          <span class="tip" style="margin:0 0 0 8px">开启后客户扫码无需成员确认直接添加</span>
+        </div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-cway')">取消</button>
+      <button class="btn btn-primary" id="btn-cway-save">保存活码</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 门店映射编辑弹窗（m-storemap） ============ -->
+<div class="mask" id="m-storemap">
+  <div class="modal w420">
+    <div class="m-hd"><span>编辑门店映射</span><button class="m-x" onclick="closeModal('m-storemap')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label>部门</label><div class="fctl"><input class="inp" id="map-dept" disabled style="width:100%"></div></div>
+      <div class="frow"><label>门店标记</label><div class="fctl">
+        <button type="button" class="sw" id="map-isstore" aria-label="门店标记开关"></button>
+        <span class="tip" style="margin:0 0 0 8px">开启后该部门计入门店维度统计聚合</span>
+      </div></div>
+      <div class="frow"><label>门店名称</label><div class="fctl">
+        <input class="inp" id="map-store" maxlength="128" placeholder="留空则默认取部门名" style="width:100%">
+        <div class="tip">多个部门可填同一门店名实现「多部门归一门店」</div>
+      </div></div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-storemap')">取消</button>
+      <button class="btn btn-primary" id="btn-map-save">保存映射</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 同步任务日志弹窗 ============ -->
+<div class="mask" id="m-synclog">
+  <div class="modal w880">
+    <div class="m-hd"><span id="synclog-title">执行日志</span><button class="m-x" onclick="closeModal('m-synclog')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <table class="minitbl">
+        <thead><tr>
+          <th style="width:150px">时间</th><th style="width:80px">对象类型</th><th style="width:130px">对象键</th>
+          <th style="width:60px">动作</th><th style="width:60px">状态</th><th style="width:70px">错误码</th><th>信息</th>
+        </tr></thead>
+        <tbody id="synclog-body"></tbody>
+      </table>
+    </div>
+    <div class="m-ft" style="justify-content:space-between;align-items:center">
+      <span class="tip" style="margin:0" id="synclog-total">共 0 条</span>
+      <span style="display:flex;gap:6px">
+        <button class="btn sm" id="log-prev">‹ 上一页</button>
+        <span class="tip" style="margin:0;line-height:28px" id="log-cur">1 / 1</span>
+        <button class="btn sm" id="log-next">下一页 ›</button>
+        <button class="btn btn-primary" onclick="closeModal('m-synclog')">关闭</button>
+      </span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 轮换确认弹窗 ============ -->
+<div class="mask" id="rot-mask">
+  <div class="modal w420">
+    <div class="m-hd"><span>确认执行密钥轮换？</span><button class="m-x" onclick="closeModal('rot-mask')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd" id="rot-confirm-text"></div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('rot-mask')">取消</button>
+      <button class="btn btn-primary" id="btn-rotate-ok">确认轮换</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 添加存档员工弹窗（通讯录搜索 + 勾选批量添加） ============ -->
+<div class="mask" id="m-archmember">
+  <div class="modal w640">
+    <div class="m-hd"><span>添加存档员工</span><button class="m-x" onclick="closeModal('m-archmember')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="fl" style="margin-bottom:12px">
+        <input class="inp w180" id="archpick-kw" placeholder="姓名 / 账号搜索">
+        <select class="sel w150" id="archpick-scope">
+          <option value="all">范围：全部会话</option>
+          <option value="customer">范围：仅客户会话</option>
+          <option value="internal">范围：仅内部会话</option>
+        </select>
+        <button class="btn" id="btn-archpick-search"><svg class="ico"><use href="#i-search"/></svg>搜索</button>
+      </div>
+      <div class="tbl-wrap" style="max-height:300px;overflow:auto">
+        <table class="tbl">
+          <thead><tr><th style="width:36px"><input type="checkbox" id="archpick-all"></th><th>姓名</th><th>账号</th><th>部门</th><th>状态</th></tr></thead>
+          <tbody id="tb-archpick"><tr><td colspan="5"><div class="empty">输入关键字搜索通讯录成员</div></td></tr></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span id="archpick-total">共 0 条</span>
+        <button class="pg-btn" id="archpick-prev">‹</button>
+        <span id="archpick-cur">1 / 1</span>
+        <button class="pg-btn" id="archpick-next">›</button>
+      </div>
+      <div class="alert" id="archpick-result" style="display:none"></div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-archmember')">取消</button>
+      <button class="btn btn-primary" id="btn-archpick-ok">添加所选</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ RSA 公钥查看弹窗（复制上传至企微管理后台） ============ -->
+<div class="mask" id="m-archpub">
+  <div class="modal w640">
+    <div class="m-hd"><span>RSA 公钥（<span id="archpub-ver">v?</span>）</span><button class="m-x" onclick="closeModal('m-archpub')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="tip" style="margin-bottom:10px">复制以下公钥内容，上传至企业微信管理后台「管理工具 → 会话存档 → 生成并上传公钥」（注意与版本号对应，覆盖上传会使旧私钥失效）。</div>
+      <textarea class="inp" id="archpub-pem" rows="10" readonly style="width:100%;font-family:monospace;font-size:12px"></textarea>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-archpub')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 报表订阅编辑弹窗（V1.2-3 FR-REPORT-001） ============ -->
+<div class="mask" id="m-subedit">
+  <div class="modal w460">
+    <div class="m-hd"><span id="subedit-title">新建订阅</span><button class="m-x" onclick="closeModal('m-subedit')"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <div class="m-bd">
+      <div class="frow"><label class="req">订阅名称</label>
+        <div class="fctl"><input class="inp" id="subedit-name" maxlength="64" style="width:100%" placeholder="如：总部运营日报">
+        <div class="tip">名称唯一，用于列表与审计标识。</div></div>
+      </div>
+      <div class="frow"><label>周期</label>
+        <div class="fctl"><select class="sel" id="subedit-type" style="width:100%">
+          <option value="daily">每日</option>
+          <option value="weekly">每周（仅周一）</option>
+        </select></div>
+      </div>
+      <div class="frow"><label>发送时刻</label>
+        <div class="fctl"><div class="dr">
+          <input type="number" class="inp" id="subedit-hour" min="0" max="23" value="9" style="width:70px">
+          <span>时</span>
+          <input type="number" class="inp" id="subedit-minute" min="0" max="59" value="0" style="width:70px">
+          <span>分</span></div>
+        <div class="tip">本地时区 24 小时制；实际发送在时刻后 15 分钟内由扫描任务完成。</div></div>
+      </div>
+      <div class="frow"><label class="req">收件邮箱</label>
+        <div class="fctl"><input class="inp" id="subedit-rcpt" style="width:100%" maxlength="500" placeholder="多个用逗号/分号分隔，如：a@x.com; b@y.com">
+        <div class="tip">报表类型固定为「T-1 全司 KPI 运营日报」；SMTP 由服务器环境变量 SCRM_SMTP_* 配置。</div></div>
+      </div>
+      <div class="frow"><label>启用</label>
+        <div class="fctl"><select class="sel" id="subedit-enabled" style="width:100%">
+          <option value="1">启用</option>
+          <option value="0">停用</option>
+        </select></div>
+      </div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="closeModal('m-subedit')">取消</button>
+      <button class="btn btn-primary" id="btn-subedit-save">保存订阅</button>
+    </div>
+  </div>
+</div>
+
+<div id="msgwrap"></div>
+
+<script src="js/admin.js?v=20261203n"></script>
+<script src="js/config-page.js?v=20261124c"></script>
+</body>
+</html>

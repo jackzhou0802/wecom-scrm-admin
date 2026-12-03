@@ -1,0 +1,15 @@
+W10 T2 初始化自测报告（dialect=mysql）| PASS 13 | FAIL 0 | SKIP 0
+
+[PASS] U1 分片正确性（250→3 片 100/100/50）+ 完成态 —— 500 客户 insert
+[PASS] U2 共享 upsert 幂等重跑全 skip —— 二次落库 100/100 skip
+[PASS] U3 失败 shard 独立重试超限 → failed（不整装重来） —— attempt=3
+[PASS] U4/U6 断点续跑：running 残留恢复 + 只重跑非 done 分片 —— resume 后 completed
+[PASS] U5 可恢复错误重试后成功（attempt=2）+ 进度 100% —— shard1 重试成功
+[PASS] U7 互斥组定义 + has_running_any 泛化 —— customer_init/customer_delta 同组
+[PASS] E1 触发未登录 401
+[PASS] E1 viewer 触发 403
+[PASS] E1 无配置触发 400
+[PASS] E1 进度/分片查询 404 防探测
+[PASS] E2 互斥 409（customer_init running）
+[PASS] E1 resume 状态校验（404/409）
+[PASS] E1 latest 定位端点可用

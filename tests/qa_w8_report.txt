@@ -1,0 +1,19 @@
+[PASS] UNIT-A get_user_behavior_data 前置强制/请求体/归一/scope
+[PASS] UNIT-B 指标解析/环比/阈值/窗口/门店上溯
+[PASS] UNIT-C 分批/落库/幂等/partial/failed/空白名单
+[PASS] UNIT-D 窗口聚合/去重/跨周期/停用/快照
+[PASS] E2E 统计同步/五端点手工核算/行级矩阵/预警全链路
+[PASS] FE index.html: stat 模块导航 + 两个页面
+[PASS] FE index.html: KPI 卡片 + 趋势图容器 + 规则弹窗
+[PASS] FE index.html: 门店流失/成员排行/流失明细表格
+[PASS] FE index.html: 预警规则/记录表格 + 未读数
+[PASS] FE admin.js: MODULES.stat + API 常量
+[PASS] FE admin.js: 看板加载 + SVG 双序列趋势图
+[PASS] FE admin.js: 规则 CRUD + 评估 + 处理
+[PASS] FE admin.js: 同步统计触发（stat_date 补拉）
+[PASS] FE admin.js: onPageShown 钩子
+[PASS] FE admin.css: KPI 网格 + 图例样式
+[PASS] SEC 服务日志无 secret 明文
+[PASS] SEC 服务日志无 token 明文
+
+总计：17 PASS / 0 FAIL

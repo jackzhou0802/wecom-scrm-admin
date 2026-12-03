@@ -1,0 +1,17 @@
+
+========================================================================
+独立 QA（W7）测试报告 | 通过 13 | 失败 0
+========================================================================
+[PASS] U1 compute_status 状态机纯函数全表
+[PASS] U2 next_interval 指数拉长 + FAST=0 退化（修复点①函数级）
+[PASS] U3 add_msg_template 前置强制全组合 + 0 出站 + tag_filter 转换
+[PASS] E1 创建校验矩阵（互斥/字节边界/附件/群数/sender/圈选越权/出站计数）
+[PASS] E2 频控预检（409 结构化 + force risk_noted + tag 不预检）
+[PASS] E3 回执状态机多幕（created→confirming→done→迟到失败→partial + 幂等）
+[PASS] E4 partial 自动推进（失败态成员）
+[PASS] E5 忙转防回归（持续 500：每 tick 一拉 + last_poll_time 推进）
+[PASS] E6 取消语义（确认前取消/审计/如实提示/终态拒绝/轮询冻结）
+[PASS] E7 24h 窗口外停止（create_time 25h 前不再轮询）
+[PASS] E8 行级（SUB 他人任务/wecom_member 403/404 逐字节一致不回显 id）
+[PASS] 任务列表/4 步向导/风险弹窗/详情/STMAP 徽标/字节计数
+[PASS] 响应/日志零明文 + 创建/取消审计落库 + 轮询循环无异常

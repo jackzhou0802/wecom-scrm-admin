@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运营看板 · 客户群数据（假数据演示）</title>
+<!-- ============================================================
+     运营看板（客户群统计）· 假数据演示页
+     对应设计：docs/group_stat_design_2026-11-25.md §8（v1.1）
+     视觉基准：与 static/css/admin.css「SCRM Admin Light」同一套令牌
+     - 主色 #1677FF / 图标栏 #1D2B45 / 40px 行高 / 4px 圆角
+     - 双页签：成员（存量简版）/ 客户群（本期新增）
+     - 门店筛选 + 分档权限（admin/运营经理/店长/专员 四视角可切换）
+     - 全部数据为前端生成的演示假数据，零依赖、零请求
+     ============================================================ -->
+<style>
+:root{
+  --primary:#1677FF; --primary-hover:#4096FF; --primary-light-8:#BAE0FF; --primary-light-9:#E6F4FF;
+  --success:#52C41A; --success-bg:#F6FFED; --success-border:#B7EB6F;
+  --warning:#FAAD14; --warning-bg:#FFFBE6; --warning-border:#FFE58F;
+  --danger:#FF4D4F; --danger-bg:#FFF1F0; --danger-border:#FFA39E;
+  --border-control:#D9D9D9;
+  --neutral:#909399; --neutral-bg:#F4F4F5; --neutral-border:#E9E9EB;
+  --page-bg:#F0F2F5; --header-bg:#F5F7FA;
+  --text-1:#303133; --text-2:#606266; --text-3:#909399; --placeholder:#C0C4CC;
+  --border-1:#DCDFE6; --border-2:#E4E7ED; --border-3:#EBEEF5;
+  --sidebar-bg:#1D2B45; --sidebar-hover:#2A3B57; --sidebar-text:#B7C4DB;
+  --nav-w:60px; --menu-w:180px; --topbar-h:50px;
+  --radius:4px; --control-h:32px; --row-h:40px;
+  --font-family:"Helvetica Neue",Helvetica,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --chart-1:#1677FF; --chart-2:#52C41A; --chart-3:#FAAD14;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:var(--font-family);font-size:13px;color:var(--text-1);background:var(--page-bg);overflow:hidden}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit;color:var(--text-1);outline:none;font-size:13px}
+svg.ico{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:var(--placeholder);border-radius:3px}
+
+/* ===== 布局骨架（同管理壳） ===== */
+#app{display:flex;height:100vh}
+#iconbar{width:var(--nav-w);flex:none;background:var(--sidebar-bg);display:flex;flex-direction:column;z-index:10}
+.logo{height:var(--topbar-h);display:flex;align-items:center;justify-content:center;color:#fff}
+.logo .dot{width:26px;height:26px;border-radius:5px;background:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600}
+.nav-item{height:48px;display:flex;align-items:center;justify-content:center;color:var(--sidebar-text);cursor:pointer;transition:background .15s;position:relative}
+.nav-item:hover{background:var(--sidebar-hover);color:#fff}
+.nav-item.active{background:var(--primary);color:#fff}
+#submenu{width:var(--menu-w);flex:none;background:#fff;border-right:1px solid var(--border-2);display:flex;flex-direction:column}
+.sub-hd{height:var(--topbar-h);flex:none;display:flex;align-items:center;padding:0 16px;font-size:14px;font-weight:600;border-bottom:1px solid var(--border-3)}
+.sub-item{height:40px;display:flex;align-items:center;padding:0 16px 0 17px;font-size:13px;color:var(--text-2);cursor:pointer;border-left:3px solid transparent}
+.sub-item.active{background:var(--primary-light-9);color:var(--primary);border-left:3px solid var(--primary);font-weight:600}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#topbar{height:var(--topbar-h);flex:none;background:#fff;border-bottom:1px solid var(--border-2);display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+.crumb{font-size:12px;color:var(--text-3)}
+.crumb b{color:var(--text-2);font-weight:400}
+.top-right{display:flex;align-items:center;gap:10px}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.uname{font-size:13px;color:var(--text-2)}
+#content{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+
+/* ===== 通用件 ===== */
+.card{background:#fff;border:1px solid var(--border-2);border-radius:var(--radius);padding:16px}
+.card-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px;flex-wrap:wrap}
+.card-title{font-size:16px;font-weight:600}
+.card-title small{font-size:12px;font-weight:400;color:var(--text-3);margin-left:8px}
+.alert{padding:8px 12px;border-radius:var(--radius);font-size:13px;line-height:1.6;display:flex;align-items:center;gap:6px}
+.alert.warn{background:var(--warning-bg);border:1px solid var(--warning-border);color:#AD6800}
+.alert.error{background:var(--danger-bg);border:1px solid var(--danger-border);color:var(--danger)}
+.btn{height:var(--control-h);padding:0 15px;font-size:13px;border-radius:var(--radius);border:1px solid var(--border-control);background:#fff;color:var(--text-2);display:inline-flex;align-items:center;gap:5px}
+.btn:hover{color:var(--primary);border-color:var(--primary-hover);background:var(--primary-light-9)}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.btn[disabled]{background:var(--neutral-bg);border-color:var(--border-2);color:var(--placeholder);cursor:not-allowed}
+.sel{height:var(--control-h);border:1px solid var(--border-control);border-radius:var(--radius);background:#fff;padding:0 8px;transition:border-color .15s}
+.sel:focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(22,119,255,.1)}
+.sel[disabled]{background:var(--neutral-bg);color:var(--placeholder);cursor:not-allowed}
+.filters{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;row-gap:10px}
+.fl{display:flex;align-items:center;gap:8px}
+.fl>label{font-size:13px;color:var(--text-2);white-space:nowrap}
+.chip{height:28px;padding:0 12px;font-size:12px;border:1px solid var(--border-control);border-radius:var(--radius);background:#fff;color:var(--text-2);display:inline-flex;align-items:center}
+.chip:hover{color:var(--primary);border-color:var(--primary-hover)}
+.chip.active{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;font-size:12px;border-radius:2px;white-space:nowrap}
+.tag.primary{background:var(--primary-light-9);color:var(--primary);border:1px solid var(--primary-light-8)}
+.tag.success{background:var(--success-bg);color:var(--success);border:1px solid var(--success-border)}
+.tag.warning{background:var(--warning-bg);color:#AD6800;border:1px solid var(--warning-border)}
+.tag.neutral{background:var(--neutral-bg);color:var(--text-3);border:1px solid var(--neutral-border)}
+/* 页内双页签 */
+.seg{display:flex;gap:0;border-bottom:2px solid var(--border-2)}
+.seg-item{padding:8px 20px;font-size:14px;color:var(--text-2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px}
+.seg-item:hover{color:var(--primary)}
+.seg-item.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
+/* 指标卡 */
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.kpi{background:#fff;border:1px solid var(--border-2);border-radius:var(--radius);padding:14px 16px}
+.kpi .lbl{font-size:12px;color:var(--text-3)}
+.kpi .val{font-size:24px;font-weight:600;color:var(--text-1);margin-top:6px;font-variant-numeric:tabular-nums}
+.kpi .val small{font-size:12px;font-weight:400;color:var(--text-3)}
+.kpi .cmp{font-size:12px;margin-top:6px;display:flex;align-items:center;gap:4px}
+.cmp.up{color:var(--success)}
+.cmp.down{color:var(--danger)}
+.cmp.flat{color:var(--text-3)}
+.cmp .base{color:var(--text-3)}
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}}
+/* 图表区 */
+.grid-2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px}
+@media (max-width:1100px){.grid-2{grid-template-columns:1fr}}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--text-2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+/* 表格 */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--border-3);border-radius:var(--radius)}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{height:var(--row-h);padding:0 12px;text-align:left;white-space:nowrap;vertical-align:middle}
+.tbl th{background:var(--header-bg);font-weight:600;border-bottom:1px solid var(--border-3)}
+.tbl th.sortable{cursor:pointer;user-select:none}
+.tbl th.sortable:hover{color:var(--primary)}
+.tbl th .arr{font-size:10px;color:var(--primary);margin-left:3px}
+.tbl td{border-bottom:1px solid var(--border-3);font-variant-numeric:tabular-nums}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl tbody tr:hover td{background:var(--header-bg)}
+.cell-main{display:flex;align-items:center;gap:8px}
+.mini-ava{width:22px;height:22px;border-radius:50%;background:var(--primary-light-9);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+.pager{display:flex;justify-content:flex-end;align-items:center;gap:6px;padding-top:12px;font-size:13px;color:var(--text-2)}
+.pg-btn{min-width:28px;height:28px;padding:0 6px;border:1px solid var(--border-control);border-radius:var(--radius);background:#fff;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2);font-size:12px}
+.pg-btn.cur{background:var(--primary);border-color:var(--primary);color:#fff}
+.pg-btn:disabled{opacity:.4;cursor:not-allowed}
+/* 条形对比 */
+.hbar-row{display:flex;align-items:center;gap:10px;height:30px;font-size:12px}
+.hbar-row .nm{width:130px;flex:none;text-align:right;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbar-row .track{flex:1;background:var(--header-bg);border-radius:3px;height:16px;overflow:hidden}
+.hbar-row .fill{height:100%;background:var(--chart-1);border-radius:3px;min-width:2px}
+.hbar-row .vv{width:64px;flex:none;color:var(--text-1);font-variant-numeric:tabular-nums}
+/* 无权限态 */
+.noperm{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:80px 0;color:var(--text-3)}
+.noperm .big{font-size:40px}
+.foot{font-size:12px;color:var(--text-3);line-height:1.7}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 一级图标栏 -->
+  <div id="iconbar">
+    <div class="logo"><span class="dot">S</span></div>
+    <div class="nav-item" title="客户管理"><svg class="ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+    <div class="nav-item" title="触达运营"><svg class="ico" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></div>
+    <div class="nav-item active" title="数据统计"><svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg></div>
+    <div class="nav-item" title="组织权限"><svg class="ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+    <div class="nav-item" title="系统管理"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
+  </div>
+  <!-- 二级菜单 -->
+  <div id="submenu">
+    <div class="sub-hd">数据统计</div>
+    <div class="sub-item active">运营看板</div>
+    <div class="sub-item">预警规则</div>
+    <div class="sub-item">预警记录</div>
+    <div class="sub-item">流失明细</div>
+  </div>
+  <!-- 主区域 -->
+  <div id="main">
+    <div id="topbar">
+      <span class="crumb">数据统计 / <b>运营看板（假数据演示）</b></span>
+      <div class="top-right">
+        <span class="fl"><label style="color:var(--warning)">🎭 演示视角</label>
+          <select class="sel" id="role-sel" style="width:210px">
+            <option value="admin">系统管理员 · admin（ALL）</option>
+            <option value="manager">运营经理 · 李娜（SUB）</option>
+            <option value="leader">店长 · 陈志强（DEPT）</option>
+            <option value="specialist">运营专员 · 周建国（SELF）</option>
+            <option value="member">普通成员 · wecom_member（无权限）</option>
+          </select>
+        </span>
+        <span class="tag primary" id="tb-role">admin</span>
+        <span class="avatar" id="tb-ava">A</span>
+        <span class="uname" id="tb-uname">admin</span>
+      </div>
+    </div>
+    <div id="content">
+
+      <div class="alert warn" id="demo-banner">⚠️ 本页为<b>假数据演示</b>：数据由前端随机生成，仅用于看板方案（group_stat_design_2026-11-25.md §8）交互评审；右上角可切换角色视角体验分档权限。</div>
+
+      <!-- 权限页签 -->
+      <div class="seg" id="seg-tabs">
+        <div class="seg-item active" data-tab="grp">客户群</div>
+        <div class="seg-item" data-tab="mem">成员</div>
+      </div>
+
+      <!-- 筛选条 -->
+      <div class="card">
+        <div class="filters">
+          <div class="fl"><label>所属门店</label><select class="sel" id="f-store" style="width:190px"></select></div>
+          <div class="fl"><label>日期范围</label>
+            <button class="chip" data-days="7">近 7 天</button>
+            <button class="chip active" data-days="30">近 30 天</button>
+            <button class="chip" data-days="90">近 90 天</button>
+            <button class="chip" data-days="180">近 180 天</button>
+          </div>
+          <span class="tag neutral" id="f-scope-tag" style="margin-left:auto"></span>
+        </div>
+      </div>
+
+      <!-- ============ 客户群页签 ============ -->
+      <div id="tab-grp">
+        <div class="kpis" id="grp-kpis"></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hd">
+              <div class="card-title">每日趋势<small>本地持久化，不受企微 180 天保留限制（T-1 口径）</small></div>
+              <select class="sel" id="grp-trend-metric" style="width:140px">
+                <option value="new_chat">新增群数</option>
+                <option value="new_member">新增群人数</option>
+                <option value="msg">群消息数</option>
+              </select>
+            </div>
+            <div id="grp-trend"></div>
+          </div>
+          <div class="card" id="grp-store-cmp-card">
+            <div class="card-hd">
+              <div class="card-title">门店对比<small id="grp-cmp-metric-lbl">新增群数 · 区间合计</small></div>
+              <select class="sel" id="grp-cmp-metric" style="width:130px">
+                <option value="new_chat">新增群数</option>
+                <option value="msg">群消息数</option>
+              </select>
+            </div>
+            <div id="grp-store-cmp"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">群主排行<small>按群主聚合 · 数据源 groupchat/statistic 日粒度同步</small></div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl" id="grp-tbl">
+              <thead><tr>
+                <th style="width:60px">排名</th>
+                <th>群主</th>
+                <th>所属门店</th>
+                <th class="sortable" data-k="chat_total">群总数<span class="arr"></span></th>
+                <th class="sortable" data-k="new_chat">新增群<span class="arr"></span></th>
+                <th class="sortable" data-k="new_member">新增群人数<span class="arr"></span></th>
+                <th class="sortable" data-k="msg">消息数<span class="arr"></span></th>
+                <th class="sortable" data-k="active">活跃群<span class="arr"></span></th>
+              </tr></thead>
+              <tbody id="grp-tbody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="grp-pager"></div>
+        </div>
+      </div>
+
+      <!-- ============ 成员页签（存量简版） ============ -->
+      <div id="tab-mem" style="display:none">
+        <div class="kpis" id="mem-kpis"></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hd"><div class="card-title">每日新增 vs 流失<small>数据源 get_user_behavior_data 日粒度同步</small></div></div>
+            <div id="mem-trend"></div>
+          </div>
+          <div class="card">
+            <div class="card-hd"><div class="card-title">门店对比<small>新增客户数 · 区间合计</small></div></div>
+            <div id="mem-store-cmp"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><div class="card-title">成员排行<small>新增 / 流失 / 回复率</small></div></div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th style="width:60px">排名</th><th>成员</th><th>所属门店</th>
+                <th>新增客户</th><th>删除/拉黑</th><th>聊天总数</th><th>消息数</th><th>回复率</th>
+              </tr></thead>
+              <tbody id="mem-tbody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="mem-pager"></div>
+        </div>
+      </div>
+
+      <div class="foot">
+        口径说明：群总数/活跃群为期末快照值，新增群/新增人数/消息数为区间合计；环比 = 本区间 vs 上一等长区间；日期范围为 [起, 止] 闭区间（T-1，截至昨日）。<br>
+        正式口径与权限矩阵见 <b>docs/group_stat_design_2026-11-25.md</b> §7 / §8；行级注入走 data_scope.py 唯一入口，越权门店传参返回空数据。
+      </div>
+
+      <!-- 无权限态 -->
+      <div class="noperm" id="noperm" style="display:none">
+        <div class="big">🔒</div>
+        <div style="font-size:15px;color:var(--text-1)">无数据统计权限</div>
+        <div>当前角色（wecom_member）未持有 wecom:stat:read 权限点，运营看板整体不可见。</div>
+        <button class="btn btn-primary" onclick="document.getElementById('role-sel').value='admin';onRoleChange()">切回管理员视角</button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================== 假数据生成（确定性，LCG） ==================== */
+let _seed = 20261125;
+function rnd(){ _seed = (_seed * 1103515245 + 12345) % 2147483648; return _seed / 2147483648; }
+function ri(a,b){ return a + Math.floor(rnd()*(b-a+1)); }
+function pick(arr){ return arr[Math.floor(rnd()*arr.length)]; }
+
+var STORES = [
+  "成都宝悦·锦江店","成都宝悦·高新店","成都宝悦·武侯店","成都宝悦·天府店",
+  "成都宝创·金牛店","成都宝创·青羊店","成都宝创·双流店","成都宝创·龙泉店",
+  "成都宝悦·温江店","成都宝创·新都店"
+];
+var SURNAMES = "王李张刘陈杨黄赵周吴徐孙马朱胡郭何林罗高".split("");
+var GIVEN = ["志强","建国","晓东","明浩","宇婷","雪梅","静","丽","军","磊","鹏","飞","燕","华","红","敏","丹","莉","芳","琳"];
+var OWNERS = [];
+(function genOwners(){
+  var used = {};
+  var i = 0;
+  // 姓按 i%20 轮转、名按 floor(i/20) 轮转 → 组合周期 400，保证 62 个唯一名（原写法两个下标周期同为 20，
+  // 组合仅 20 个唯一名，凑不满 62 会死循环——演示页首测踩坑）
+  while (OWNERS.length < 62 && i < 10000){
+    var nm = SURNAMES[i % SURNAMES.length] + GIVEN[Math.floor(i / SURNAMES.length) % GIVEN.length];
+    i++;
+    if (used[nm]) { nm += pick(["","（小）","2"]); }
+    if (used[nm]) continue;
+    used[nm] = 1;
+    OWNERS.push({ name: nm, store: OWNERS.length % 10 });
+  }
+})();
+// 特定角色画像：店长陈志强 = 宝悦锦江；专员周建国 = 宝悦高新
+OWNERS[0] = { name:"陈志强", store:0 };
+OWNERS[7] = { name:"周建国", store:1 };
+
+var DAYS = 180;
+var END_DATE = new Date(2026, 10, 24);           // T-1：2026-11-24
+var DATES = [];
+for (var d = DAYS-1; d >= 0; d--){
+  var dt = new Date(END_DATE.getTime() - d*86400000);
+  DATES.push(dt);
+}
+function fmt(dt){ return (dt.getMonth()+1)+"-"+(dt.getDate()<10?"0":"")+dt.getDate(); }
+function fmtFull(dt){ return dt.getFullYear()+"-"+(dt.getMonth()<9?"0":"")+(dt.getMonth()+1)+"-"+(dt.getDate()<10?"0":"")+dt.getDate(); }
+
+// 每群主每日：new_chat / new_member / msg / chat_total(期末) / chat_has_msg(期末)
+var DATA = {};                                   // owner_idx -> [{nc,nm,ms,ct,chm}]
+OWNERS.forEach(function(o, oi){
+  var scale = ri(8, 40);                         // 群规模因子（店间差异）
+  var base = Math.round(scale * (0.5 + rnd()));
+  var ct = Math.round(base * ri(3, 9));          // 起始群总数
+  var rows = [];
+  for (var di = 0; di < DAYS; di++){
+    var wk = DATES[di].getDay();
+    var wkBoost = (wk === 0 || wk === 6) ? 0.6 : 1.2;
+    var grow = 0.02;                             // 长期缓慢增长
+    var nc = Math.max(0, Math.round((rnd()*1.6 + 0.4*wkBoost) * (scale/12) + (rnd()<0.12 ? ri(1,3) : 0) + grow*di*0.05));
+    var nm = Math.max(0, Math.round((rnd()*3 + wkBoost) * (scale/8)));
+    var ms = Math.round((rnd()*90 + 30*wkBoost) * (scale/10) + nc*40);
+    ct += nc;
+    var chm = Math.max(1, Math.round(ct * (0.35 + rnd()*0.25)));
+    rows.push({ nc:nc, nm:nm, ms:ms, ct:ct, chm:chm });
+  }
+  DATA[oi] = rows;
+});
+// 成员每日：新增客户 / 流失 / 聊天 / 消息 / 回复率
+var MDATA = {};
+OWNERS.forEach(function(o, oi){
+  var rows = [];
+  for (var di = 0; di < DAYS; di++){
+    var wk = DATES[di].getDay();
+    var wkBoost = (wk === 0 || wk === 6) ? 0.7 : 1.15;
+    rows.push({
+      nc: Math.round(rnd()*2.2*wkBoost + (rnd()<0.08?ri(2,5):0)),
+      lost: Math.round(rnd()*1.1*wkBoost),
+      chat: Math.round(rnd()*6*wkBoost + 2),
+      msg: Math.round(rnd()*40*wkBoost + 10),
+      rep: ri(88, 100)
+    });
+  }
+  MDATA[oi] = rows;
+});
+
+/* ==================== 角色 / 权限 ==================== */
+var ROLES = {
+  admin:      { label:"系统管理员", level:"ALL", persona:"admin",   stores:null,          ownerFilter:null,           lockStore:null },
+  manager:    { label:"运营经理",   level:"SUB", persona:"李娜",    stores:[0,1,2,3],     ownerFilter:null,           lockStore:null },
+  leader:     { label:"店长",       level:"DEPT",persona:"陈志强",  stores:[0],           ownerFilter:null,           lockStore:0 },
+  specialist: { label:"运营专员",   level:"SELF",persona:"周建国",  stores:[1],           ownerFilter:function(o){return o.name==="周建国";}, lockStore:null },
+  member:     { label:"普通成员",   level:"—",  persona:"wecom_member", stores:[],       ownerFilter:function(){return false;}, lockStore:null, noperm:true }
+};
+var state = { role:"admin", tab:"grp", days:30, store:-1, sortK:"new_chat", sortDir:-1, page:1 };
+
+function visibleStores(){
+  var r = ROLES[state.role];
+  if (r.noperm) return [];
+  return r.stores === null ? STORES.map(function(_,i){return i;}) : r.stores.slice();
+}
+function visibleOwners(){
+  var r = ROLES[state.role];
+  if (r.noperm) return [];
+  var idxs = [];
+  OWNERS.forEach(function(o,i){
+    if (r.stores !== null && r.stores.indexOf(o.store) < 0) return;
+    if (r.ownerFilter && !r.ownerFilter(o)) return;
+    idxs.push(i);
+  });
+  return idxs;
+}
+function rangeDays(){
+  // 近 N 天（T-1 截止）→ [start, end] 日期下标区间
+  var end = DAYS-1, start = DAYS-state.days;
+  return { s:start, e:end };
+}
+function prevRange(){
+  var r = rangeDays();
+  return { s:r.s-state.days, e:r.s-1 };
+}
+function ownerAgg(oi, rg){
+  var a = { nc:0, nm:0, ms:0, ct:0, chm:0, mnc:0, mlost:0, mchat:0, mmsg:0, repSum:0, repN:0 };
+  for (var di = rg.s; di <= rg.e; di++){
+    if (di < 0 || di >= DAYS) continue;        // 上一周期越界（近 180 天无基期）→ 按无数据处理
+    var g = DATA[oi][di]; a.nc+=g.nc; a.nm+=g.nm; a.ms+=g.ms; a.ct=g.ct; a.chm=g.chm;
+    var m = MDATA[oi][di]; a.mnc+=m.nc; a.mlost+=m.lost; a.mchat+=m.chat; a.mmsg+=m.msg; a.repSum+=m.rep; a.repN++;
+  }
+  return a;
+}
+function sumAgg(ownerIdxs, rg, keys){
+  var out = {}; keys.forEach(function(k){ out[k]=0; });
+  ownerIdxs.forEach(function(oi){
+    var a = ownerAgg(oi, rg);
+    keys.forEach(function(k){ out[k]+=a[k]; });
+  });
+  return out;
+}
+
+/* ==================== 渲染 ==================== */
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+function renderFilters(){
+  var sel = document.getElementById("f-store");
+  var sts = visibleStores();
+  var r = ROLES[state.role];
+  var html = '<option value="-1">全部门店</option>';
+  sts.forEach(function(si){ html += '<option value="'+si+'">'+esc(STORES[si])+'</option>'; });
+  sel.innerHTML = html;
+  if (r.lockStore !== null){ sel.value = String(r.lockStore); sel.disabled = true; state.store = r.lockStore; }
+  else { sel.disabled = false; if (state.store >= 0 && sts.indexOf(state.store) < 0) state.store = -1; sel.value = String(state.store); }
+  var tag = document.getElementById("f-scope-tag");
+  var n = visibleOwners().length;
+  tag.textContent = "数据范围：" + r.level + " · 可见群主 " + n + " 人";
+}
+
+function cmpHtml(cur, prev){
+  if (prev === 0) return cur === 0 ? '<span class="cmp flat">— 无对比基期</span>' : '<span class="cmp up">▲ 新增</span>';
+  var pct = (cur - prev) / prev * 100;
+  var cls = pct > 0 ? "up" : (pct < 0 ? "down" : "flat");
+  var arr = pct > 0 ? "▲" : (pct < 0 ? "▼" : "—");
+  return '<span class="cmp '+cls+'">'+arr+' '+Math.abs(pct).toFixed(1)+'%</span><span class="base"> vs 上一周期</span>';
+}
+
+function renderGrpKpis(){
+  var owners = visibleOwners().filter(function(oi){
+    return state.store < 0 || OWNERS[oi].store === state.store;
+  });
+  var rg = rangeDays(), prg = prevRange();
+  var cur = sumAgg(owners, rg, ["nc","nm","ms","ct","chm"]);
+  var prev = sumAgg(owners, prg, ["nc","nm","ms","ct","chm"]);
+  var active = 0, dn = rg.e - rg.s + 1;
+  owners.forEach(function(oi){ active += ownerAgg(oi, rg).chm; });
+  var kpis = [
+    { l:"客户群总数", v:cur.ct, c:cmpHtml(cur.ct, prev.ct), suffix:"" },
+    { l:"新增群数", v:cur.nc, c:cmpHtml(cur.nc, prev.nc), suffix:"" },
+    { l:"新增群人数", v:cur.nm, c:cmpHtml(cur.nm, prev.nm), suffix:"" },
+    { l:"群消息数", v:cur.ms, c:cmpHtml(cur.ms, prev.ms), suffix:"" },
+    { l:"活跃群数（日均）", v:Math.round(active/dn), c:"<span class='cmp flat'>区间内日均有消息群</span>", suffix:"" }
+  ];
+  document.getElementById("grp-kpis").innerHTML = kpis.map(function(k){
+    return '<div class="kpi"><div class="lbl">'+k.l+'</div><div class="val">'+k.v.toLocaleString()+(k.suffix?'<small>'+k.suffix+'</small>':'')+'</div><div>'+k.c+'</div></div>';
+  }).join("");
+}
+
+function renderTrend(elId, ownerIdxs, metricSel, color, secondarySel){
+  var metricKey = GRP_ROW_MAP[metricSel] || metricSel;      // 下拉值 → 数据行键
+  var secondary = secondarySel ? (GRP_ROW_MAP[secondarySel] || secondarySel) : null;
+  var rg = rangeDays();
+  var vals = [], vals2 = [];
+  for (var di = rg.s; di <= rg.e; di++){
+    var s1 = 0, s2 = 0;
+    ownerIdxs.forEach(function(oi){
+      if (state.store >= 0 && OWNERS[oi].store !== state.store) return;
+      s1 += DATA[oi][di][metricKey];
+      if (secondary) s2 += DATA[oi][di][secondary];
+    });
+    vals.push(s1); vals2.push(s2);
+  }
+  var W = 720, H = 240, P = { l:46, r:secondary?46:14, t:14, b:26 };
+  var all = vals.concat(secondary ? vals2 : []);
+  var mx = Math.max(1, Math.ceil(Math.max.apply(null, all) * 1.1));
+  var n = vals.length;
+  function X(i){ return P.l + (W-P.l-P.r) * (n===1?0.5:i/(n-1)); }
+  function Y(v){ return H-P.b - (H-P.t-P.b) * (v/mx); }
+  function y2(v){ // 副轴独立比例
+    var mx2 = Math.max(1, Math.ceil(Math.max.apply(null, vals2) * 1.1));
+    return H-P.b - (H-P.t-P.b) * (v/mx2);
+  }
+  var svg = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
+  // 网格 + 主轴刻度
+  for (var g = 0; g <= 4; g++){
+    var gv = mx*g/4, gy = Y(gv);
+    svg += '<line x1="'+P.l+'" y1="'+gy+'" x2="'+(W-P.r)+'" y2="'+gy+'" stroke="#EBEEF5" stroke-width="1"/>';
+    svg += '<text x="'+(P.l-6)+'" y="'+(gy+4)+'" text-anchor="end" font-size="10" fill="#909399">'+(gv>=1000? (gv/1000).toFixed(1)+"k" : Math.round(gv))+'</text>';
+  }
+  if (secondary){
+    for (var g2 = 0; g2 <= 4; g2++){
+      var gv2 = mx*g2/4*2.2; // 副轴刻度示意
+      svg += '<text x="'+(W-P.r+6)+'" y="'+(Y(gv2/2.2)+4)+'" text-anchor="start" font-size="10" fill="#52C41A">'+Math.round(gv2)+'</text>';
+    }
+  }
+  // x 轴日期（≤8 个刻度）
+  var step = Math.max(1, Math.floor(n/8));
+  for (var xi = 0; xi < n; xi += step){
+    svg += '<text x="'+X(xi)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="#909399">'+fmt(DATES[rangeDays().s+xi])+'</text>';
+  }
+  // 主序列 area + line
+  var pts = vals.map(function(v,i){ return X(i)+","+Y(v); }).join(" ");
+  svg += '<polygon points="'+X(0)+","+(H-P.b)+" "+pts+" "+X(n-1)+","+(H-P.b)+'" fill="'+color+'" opacity="0.10"/>';
+  svg += '<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2" stroke-linejoin="round"/>';
+  if (secondary){
+    var pts2 = vals2.map(function(v,i){ return X(i)+","+y2(v); }).join(" ");
+    svg += '<polyline points="'+pts2+'" fill="none" stroke="#52C41A" stroke-width="1.6" stroke-dasharray="4 3"/>';
+  }
+  // 末点标注
+  svg += '<circle cx="'+X(n-1)+'" cy="'+Y(vals[n-1])+'" r="3.5" fill="'+color+'"/>';
+  svg += '<text x="'+(X(n-1)-4)+'" y="'+(Y(vals[n-1])-8)+'" text-anchor="end" font-size="11" fill="'+color+'" font-weight="600">'+vals[n-1].toLocaleString()+'</text>';
+  svg += '</svg>';
+  var lg = '<div class="legend" style="margin-top:8px"><span><i style="background:'+color+'"></i>' + METRIC_LBL[metricSel] + '</span>' +
+    (secondary ? '<span><i style="background:#52C41A"></i>' + METRIC_LBL[secondarySel] + '（副轴）</span>' : '') + '</div>';
+  document.getElementById(elId).innerHTML = svg + lg;
+}
+var METRIC_LBL = { nc:"新增客户数", lost:"删除/拉黑", new_chat:"新增群数", new_member:"新增群人数", msg:"群消息数" };
+var GRP_ROW_MAP = { new_chat:"nc", new_member:"nm", msg:"ms" };   // 下拉值 → 数据行键
+
+function renderStoreCmp(elId, ownerIdxs, key, unitLbl){
+  var host = document.getElementById(elId);
+  key = GRP_ROW_MAP[key] || key;                // 下拉值 → 数据行键
+  if (state.store >= 0){
+    host.innerHTML = '<div class="foot" style="padding:30px 0;text-align:center">已选择具体门店，门店对比隐藏（单门店无对比意义）；切换「全部门店」可查看横向对比。</div>';
+    return;
+  }
+  var rg = rangeDays();
+  var byStore = {};
+  ownerIdxs.forEach(function(oi){
+    var st = OWNERS[oi].store;
+    if (!byStore[st]) byStore[st] = 0;
+    byStore[st] += ownerAgg(oi, rg)[key];
+  });
+  var items = Object.keys(byStore).map(function(s){ return { s:+s, v:byStore[s] }; })
+    .sort(function(a,b){ return b.v - a.v; });
+  var mx = Math.max(1, items[0] ? items[0].v : 1);
+  host.innerHTML = items.map(function(it){
+    var w = Math.max(1.5, it.v/mx*100);
+    return '<div class="hbar-row"><span class="nm">'+esc(STORES[it.s])+'</span>' +
+      '<span class="track"><span class="fill" style="width:'+w+'%"></span></span>' +
+      '<span class="vv">'+it.v.toLocaleString()+'</span></div>';
+  }).join("") + '<div class="foot" style="margin-top:10px">指标：'+unitLbl+' · 区间合计 · 按值降序</div>';
+}
+
+var grpSortK = "new_chat", grpSortDir = -1, grpPage = 1;
+function renderGrpTable(){
+  var owners = visibleOwners().filter(function(oi){
+    return state.store < 0 || OWNERS[oi].store === state.store;
+  });
+  var rg = rangeDays();
+  var rows = owners.map(function(oi){
+    var a = ownerAgg(oi, rg);
+    return { oi:oi, name:OWNERS[oi].name, store:STORES[OWNERS[oi].store],
+      chat_total:a.ct, new_chat:a.nc, new_member:a.nm, msg:a.ms, active:a.chm };
+  });
+  rows.sort(function(a,b){ return (a[grpSortK]-b[grpSortK]) * (grpSortDir<0?-1:1) * -1; });
+  var PS = 10, total = rows.length, pages = Math.max(1, Math.ceil(total/PS));
+  if (grpPage > pages) grpPage = pages;
+  var slice = rows.slice((grpPage-1)*PS, grpPage*PS);
+  document.getElementById("grp-tbody").innerHTML = slice.length === 0
+    ? '<tr class="empty"><td colspan="8">当前筛选范围无数据（可见域为空或该门店无群主）</td></tr>'
+    : slice.map(function(r, i){
+      var rank = (grpPage-1)*PS + i + 1;
+      var medal = rank === 1 ? "🥇 " : rank === 2 ? "🥈 " : rank === 3 ? "🥉 " : "";
+      return '<tr><td>'+rank+'</td><td><span class="cell-main"><span class="mini-ava">'+esc(r.name[0])+'</span>'+medal+esc(r.name)+'</span></td>' +
+        '<td><span class="tag neutral">'+esc(r.store)+'</span></td>' +
+        '<td>'+r.chat_total.toLocaleString()+'</td><td>'+r.new_chat.toLocaleString()+'</td>' +
+        '<td>'+r.new_member.toLocaleString()+'</td><td>'+r.msg.toLocaleString()+'</td><td>'+r.active.toLocaleString()+'</td></tr>';
+    }).join("");
+  // 排序箭头
+  document.querySelectorAll("#grp-tbl th.sortable").forEach(function(th){
+    th.querySelector(".arr").textContent = th.dataset.k === grpSortK ? (grpSortDir < 0 ? "▼" : "▲") : "";
+  });
+  // 分页
+  var ph = '<span>共 '+total+' 条</span>';
+  function pgBtn(label, p, dis, cur){
+    return '<button class="pg-btn'+(cur?" cur":"")+'" '+(dis?"disabled":"")+' data-p="'+p+'">'+label+'</button>';
+  }
+  ph += pgBtn("‹", grpPage-1, grpPage<=1, false);
+  var start = Math.max(1, grpPage-2), end = Math.min(pages, start+4);
+  for (var p = start; p <= end; p++) ph += pgBtn(p, p, false, p===grpPage);
+  ph += pgBtn("›", grpPage+1, grpPage>=pages, false);
+  document.getElementById("grp-pager").innerHTML = ph;
+  document.querySelectorAll("#grp-pager .pg-btn").forEach(function(b){
+    b.onclick = function(){ var p = +this.dataset.p; if (p >= 1 && p <= pages){ grpPage = p; renderGrpTable(); } };
+  });
+}
+
+function renderMemberTab(){
+  var owners = visibleOwners().filter(function(oi){
+    return state.store < 0 || OWNERS[oi].store === state.store;
+  });
+  var rg = rangeDays(), prg = prevRange();
+  var cur = sumAgg(owners, rg, ["mnc","mlost","mchat","mmsg"]);
+  var prev = sumAgg(owners, prg, ["mnc","mlost"]);
+  var rep = 0;
+  owners.forEach(function(oi){ var a = ownerAgg(oi, rg); rep += a.repSum / Math.max(1,a.repN); });
+  var avgRep = owners.length ? (rep / owners.length).toFixed(1) : "0.0";
+  document.getElementById("mem-kpis").innerHTML = [
+    { l:"新增客户数", v:cur.mnc, c:cmpHtml(cur.mnc, prev.mnc) },
+    { l:"删除/拉黑数", v:cur.mlost, c:cmpHtml(cur.mlost, prev.mlost) },
+    { l:"聊天总数", v:cur.mchat, c:"<span class='cmp flat'>有消息单聊数</span>" },
+    { l:"发送消息数", v:cur.mmsg, c:"<span class='cmp flat'>单聊消息总数</span>" },
+    { l:"平均回复率", v:avgRep, suffix:"%", c:"<span class='cmp flat'>区间日均</span>" }
+  ].map(function(k){
+    var vTxt = (typeof k.v === "number") ? k.v.toLocaleString() : String(k.v);
+    return '<div class="kpi"><div class="lbl">'+k.l+'</div><div class="val">'+vTxt+'<small>'+(k.suffix||"")+'</small></div><div>'+k.c+'</div></div>';
+  }).join("");
+  // 新增 vs 流失双序列
+  var rg2 = rangeDays(), ncv = [], lv = [];
+  for (var di = rg2.s; di <= rg2.e; di++){
+    var a1 = 0, a2 = 0;
+    owners.forEach(function(oi){
+      if (state.store >= 0 && OWNERS[oi].store !== state.store) return;
+      a1 += MDATA[oi][di].nc; a2 += MDATA[oi][di].lost;
+    });
+    ncv.push(a1); lv.push(a2);
+  }
+  renderDualLine("mem-trend", ncv, lv, "#1677FF", "#FF4D4F");
+  renderStoreCmp("mem-store-cmp", owners, "mnc", "新增客户数");
+  // 成员排行（按新增降序，前 20）
+  var rows = owners.map(function(oi){
+    var a = ownerAgg(oi, rg);
+    return { name:OWNERS[oi].name, store:STORES[OWNERS[oi].store],
+      nc:a.mnc, lost:a.mlost, chat:a.mchat, msg:a.mmsg, rep:(a.repSum/Math.max(1,a.repN)).toFixed(1) };
+  }).sort(function(a,b){ return b.nc - a.nc; });
+  document.getElementById("mem-tbody").innerHTML = rows.length === 0
+    ? '<tr class="empty"><td colspan="8">当前筛选范围无数据</td></tr>'
+    : rows.slice(0,20).map(function(r,i){
+      return '<tr><td>'+(i+1)+'</td><td><span class="cell-main"><span class="mini-ava">'+esc(r.name[0])+'</span>'+esc(r.name)+'</span></td>' +
+        '<td><span class="tag neutral">'+esc(r.store)+'</span></td><td>'+r.nc+'</td><td>'+r.lost+'</td>' +
+        '<td>'+r.chat.toLocaleString()+'</td><td>'+r.msg.toLocaleString()+'</td>' +
+        '<td><span class="tag '+(r.rep>=95?"success":(r.rep>=90?"primary":"warning"))+'">'+r.rep+'%</span></td></tr>';
+    }).join("");
+  document.getElementById("mem-pager").innerHTML = '<span>共 '+rows.length+' 条 · 展示前 20</span>';
+}
+function renderDualLine(elId, s1, s2, c1, c2){
+  var W = 720, H = 240, P = { l:46, r:14, t:14, b:26 };
+  var mx = Math.max(1, Math.ceil(Math.max(Math.max.apply(null,s1), Math.max.apply(null,s2)) * 1.1));
+  var n = s1.length;
+  function X(i){ return P.l + (W-P.l-P.r) * (n===1?0.5:i/(n-1)); }
+  function Y(v){ return H-P.b - (H-P.t-P.b) * (v/mx); }
+  var svg = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
+  for (var g = 0; g <= 4; g++){
+    var gy = Y(mx*g/4);
+    svg += '<line x1="'+P.l+'" y1="'+gy+'" x2="'+(W-P.r)+'" y2="'+gy+'" stroke="#EBEEF5"/>';
+    svg += '<text x="'+(P.l-6)+'" y="'+(gy+4)+'" text-anchor="end" font-size="10" fill="#909399">'+Math.round(mx*g/4)+'</text>';
+  }
+  var step = Math.max(1, Math.floor(n/8));
+  for (var xi = 0; xi < n; xi += step){
+    svg += '<text x="'+X(xi)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="#909399">'+fmt(DATES[rangeDays().s+xi])+'</text>';
+  }
+  svg += '<polyline points="'+s1.map(function(v,i){return X(i)+","+Y(v);}).join(" ")+'" fill="none" stroke="'+c1+'" stroke-width="2"/>';
+  svg += '<polyline points="'+s2.map(function(v,i){return X(i)+","+Y(v);}).join(" ")+'" fill="none" stroke="'+c2+'" stroke-width="1.8" stroke-dasharray="5 3"/>';
+  svg += '</svg><div class="legend" style="margin-top:8px"><span><i style="background:'+c1+'"></i>新增客户数</span><span><i style="background:'+c2+'"></i>删除/拉黑（流失）</span></div>';
+  document.getElementById(elId).innerHTML = svg;
+}
+
+function renderAll(){
+  var r = ROLES[state.role];
+  var noperm = !!r.noperm;
+  document.getElementById("noperm").style.display = noperm ? "flex" : "none";
+  ["seg-tabs","tab-grp","tab-mem"].forEach(function(id){
+    var el = document.getElementById(id);
+    if (id === "seg-tabs"){ el.style.visibility = noperm ? "hidden" : "visible"; return; }
+    el.style.display = (!noperm && ((id==="tab-grp") === (state.tab==="grp"))) ? "" : "none";
+  });
+  document.getElementById("tab-mem").style.display = (!noperm && state.tab==="mem") ? "" : "none";
+  document.getElementById("tab-grp").style.display = (!noperm && state.tab==="grp") ? "" : "none";
+  if (noperm) return;
+  renderFilters();
+  if (state.tab === "grp"){
+    var owners = visibleOwners().filter(function(oi){ return state.store < 0 || OWNERS[oi].store === state.store; });
+    renderGrpKpis();
+    var msel = document.getElementById("grp-trend-metric").value;
+    var sec = msel === "new_chat" ? "new_member" : null;   // 新增群数为主序，新增群人数为副轴；消息数为单序列
+    renderTrend("grp-trend", owners, msel, "#1677FF", sec);
+    renderStoreCmp("grp-store-cmp", owners, document.getElementById("grp-cmp-metric").value,
+      document.getElementById("grp-cmp-metric").value === "new_chat" ? "新增群数" : "群消息数");
+    renderGrpTable();
+  } else {
+    renderMemberTab();
+  }
+}
+
+/* ==================== 事件 ==================== */
+function onRoleChange(){
+  state.role = document.getElementById("role-sel").value;
+  var r = ROLES[state.role];
+  document.getElementById("tb-role").textContent = r.persona;
+  document.getElementById("tb-ava").textContent = r.persona[0];
+  document.getElementById("tb-uname").textContent = r.persona + " · " + r.level;
+  document.getElementById("demo-banner").innerHTML = "⚠️ 本页为<b>假数据演示</b>：当前视角 <b>" + r.label + " · " + r.persona + "（" + r.level + "）</b>" +
+    (r.lockStore !== null ? "，门店下拉已锁定为本人门店" : "") +
+    "；数据为前端生成，仅用于交互评审。";
+  state.store = -1; grpPage = 1;
+  renderAll();
+}
+document.getElementById("role-sel").onchange = onRoleChange;
+document.getElementById("f-store").onchange = function(){ state.store = +this.value; grpPage = 1; renderAll(); };
+document.querySelectorAll(".chip").forEach(function(c){
+  c.onclick = function(){
+    document.querySelectorAll(".chip").forEach(function(x){ x.classList.remove("active"); });
+    c.classList.add("active");
+    state.days = +c.dataset.days; grpPage = 1;
+    renderAll();
+  };
+});
+document.querySelectorAll(".seg-item").forEach(function(t){
+  t.onclick = function(){
+    document.querySelectorAll(".seg-item").forEach(function(x){ x.classList.remove("active"); });
+    t.classList.add("active");
+    state.tab = t.dataset.tab;
+    renderAll();
+  };
+});
+document.getElementById("grp-trend-metric").onchange = renderAll;
+document.getElementById("grp-cmp-metric").onchange = function(){
+  document.getElementById("grp-cmp-metric-lbl").textContent = this.value === "new_chat" ? "新增群数 · 区间合计" : "群消息数 · 区间合计";
+  renderAll();
+};
+document.querySelectorAll("#grp-tbl th.sortable").forEach(function(th){
+  th.onclick = function(){
+    var k = th.dataset.k;
+    if (grpSortK === k) grpSortDir = -grpSortDir;
+    else { grpSortK = k; grpSortDir = -1; }
+    grpPage = 1; renderGrpTable();
+  };
+});
+
+renderAll();
+</script>
+</body>
+</html>

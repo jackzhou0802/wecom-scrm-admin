@@ -1,0 +1,14 @@
+W10 T4 事件接收自测报告（dialect=mysql）| PASS 12 | FAIL 0 | SKIP 0
+
+[PASS] C1 回调加解密往返 + 签名验签 + 篡改/receive_id 比对
+[PASS] C2 落表幂等：MsgId 直用 / 派生键 SHA1 稳定 / 重复投递静默 skip
+[PASS] C3 change_type 全分派（add/edit/del/del_follow_user/transfer/skipped）+ 串行消费 —— batch=[('A',), ('A',)]
+[PASS] C4 detail 失败回 pending（retry_count 累加），恢复后 processed —— retry=1 → processed
+[PASS] C4b 持续失败超限 failed（retry=3）+ replay 置回 pending —— 可重放
+[PASS] E1 未配置回调凭据 503（GET/POST 均明示未启用）
+[PASS] E2 配置保存含回调凭据（密文落库 + 响应脱敏）
+[PASS] E3 echostr 验证：正确签名解密回显 / 错签名 400 不回显
+[PASS] E4 POST 接收：解密落表 pending + <5s success + dedup 重放幂等 —— 62ms
+[PASS] E5 验签失败 400 且不落表
+[PASS] E6 events 查询/重放：failed→pending + 自动消费任务 + 409 状态校验 + 401 —— consume_task=1
+[PASS] E7 viewer 事件查询 403（admin-only 口径）

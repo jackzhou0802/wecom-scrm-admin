@@ -1,0 +1,13 @@
+W10 T2/T3 QA 独立验证报告（dialect=mysql）| PASS 11 | FAIL 0 | SKIP 0
+
+[PASS] T2-V1 resume 语义：部分分片失败 → resume → completed 且 failed_shards 回减 0
+[PASS] T2-V2 崩溃恢复：running 残留分片 resume 后置回 pending 并重跑至 done
+[PASS] T2-V3 进度单调：shard 推进过程 progress 采样非减
+[PASS] T2-V4 幂等重跑零重复行：同库二次初始化全 skip、行数与计数不涨
+[PASS] T2-V5 交叉：同一批数据 全量同步 vs 初始化 落库逐列一致（共享 upsert 行为不变）
+[PASS] T3-V6 混合场景：1 新增+1 解除+3 无变化——batch 只含新增对、无变化行逐字节不变
+[PASS] T3-V7 失败豁免交叉：C 失败不误删 + B 正常解除 + A 新增正常落库 → partial
+[PASS] T3-V9 调度注册幂等（重复 register job 集不翻倍）
+[PASS] T3-V10 30min interval 不误触发（next≈+30min，3s 窗口零触发） —— next_run_time≈+1800s
+[PASS] T3-V8 互斥双向 409（init↔delta API 级）
+[PASS] T2-V3b ETA 口径（分片粒度 ≈40s，完成态 None）

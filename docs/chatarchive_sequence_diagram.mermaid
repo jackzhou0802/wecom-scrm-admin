@@ -1,0 +1,37 @@
+sequenceDiagram
+    autonumber
+    participant S as Scheduler/main(interval 5min)
+    participant R as ChatArchiveRunner
+    participant DB as SessionLocal
+    participant C as MsgAuditClient
+    participant WX as 企微会话内容专区
+    participant CR as crypto_archive
+
+    S->>R: trigger(cron/system)
+    R->>DB: 建 wecom_sync_task(task_type=chatarchive, running)
+    R->>DB: _resolve_credentials(wecom_chat_archive_config)
+    DB-->>R: secret(明文) + {publickey_ver: private_key_pem}
+    R->>C: MsgAuditClient(config_id, corp_id, secret, rate_limiter)
+    R->>DB: 读 cursor.seq（无则 0）
+    loop getchatdata 分页（≤1000）
+        C->>WX: POST getchatdata(seq, limit)
+        WX-->>C: {chatdata:[{seq,msgid,publickey_ver,encrypt_random_key,encrypt_chat_msg}], next_seq}
+        C-->>R: 归一 chatdata + next_seq
+        loop 逐条消息
+            R->>CR: decrypt_chatdata_item(item, private_keys_by_ver[publickey_ver])
+            alt 解密/解析失败
+                R->>DB: 写 wecom_chat_archive_deadletter(fail_reason)
+            else 成功
+                R->>R: 解析 sender/receiver/tolist/msgtype/msgtime
+                R->>R: 解析 sender_member_id/customer_id 冗余外键
+                R->>DB: upsert wecom_chat_archive_msg(content_enc=encrypt_sensitive)
+                opt 媒体类型 image/voice/video/file
+                    C->>WX: POST getmedia(sdkfileid)
+                    R->>R: 加密落本地媒体对象 → media_url
+                end
+            end
+        end
+        R->>DB: 页级 commit：消息 + cursor.seq=next_seq
+    end
+    R->>DB: finally 聚合 wecom_chat_archive_stat_daily(今日)
+    R->>DB: 任务终态 success/partial/failed

@@ -1,0 +1,65 @@
+
+========================================================================
+独立 QA（W8）测试报告 | 通过 11 | 失败 0
+========================================================================
+[PASS] U1 防腐层前置强制（101/31天/end≤start/空/非数字 + 零出站 + 请求体）
+[PASS] E1 统计同步链路（六指标/门店上溯/幂等/补拉/空白名单/白名单失败）
+[PASS] E2 数值复算（overview/trend/store-loss/member-rank 手算对照）
+[PASS] E6 统计五端点行级矩阵（SELF/DEPT/SUB/viewer/wmem + 下钻越权）
+[PASS] E7 loss-detail（快照解除/keyword/日期/行级）
+[PASS] E3 预警引擎（命中/去重三态/跨窗口/停用/快照删除可读/毒规则不反噬）
+[PASS] E4 finally 钩子（自动评估 + partial 路径评估 + 101 分批）
+[PASS] E5 预警记录行级 + 处理/重置/未读流转
+[PASS] E8 触发端点（403/422/409 防重）
+[PASS] KPI 四卡片/SVG 双序列/下钻筛选/规则弹窗/未读徽标/补拉入口
+[PASS] 响应/日志零明文 + 422 无回显
+
+数值复算对照表（期望 vs 实测）:
+  ✓ overview.customer_total: 期望 6 | 实测 6
+  ✓ overview.today_new: 期望 11 | 实测 11
+  ✓ overview.today_loss: 期望 7 | 实测 7
+  ✓ overview.total_loss: 期望 25 | 实测 25
+  ✓ overview.mom_new: 期望 -26.7 | 实测 -26.7
+  ✓ overview.mom_loss: 期望 -30.0 | 实测 -30.0
+  ✓ overview.trend_new[7天(含D-5补拉)]: 期望 [0, 2, 1, 2, 1, 15, 11] | 实测 [0, 2, 1, 2, 1, 15, 11]
+  ✓ overview.trend_loss[7天(含D-5补拉)]: 期望 [0, 1, 1, 2, 4, 10, 7] | 实测 [0, 1, 1, 2, 4, 10, 7]
+  ✓ trend.mom_new 序列(含 None 口径): 期望 [0.0, None, -50.0, 100.0, -50.0, 1400.0, -26.7] | 实测 [0.0, None, -50.0, 100.0, -50.0, 1400.0, -26.7]
+  ✓ trend.mom_loss 序列: 期望 [0.0, None, 0.0, 100.0, 100.0, 150.0, -30.0] | 实测 [0.0, None, 0.0, 100.0, 100.0, 150.0, -30.0]
+  ✓ store-loss 门店集合: 期望 [3, 5] | 实测 [3, 5]
+  ✓ 甲.today_new: 期望 9 | 实测 9
+  ✓ 甲.today_loss: 期望 3 | 实测 3
+  ✓ 甲.total_loss: 期望 8 | 实测 8
+  ✓ 甲.mom_loss: 期望 -25.0 | 实测 -25.0
+  ✓ 乙.today_new: 期望 2 | 实测 2
+  ✓ 乙.today_loss: 期望 4 | 实测 4
+  ✓ 乙.total_loss: 期望 17 | 实测 17
+  ✓ 乙.mom_loss: 期望 -33.3 | 实测 -33.3
+  ✓ rank qa8_a(new/neg/chat/msg/reply/avg_rt): 期望 (17, 3, 19, 95, 87.67, 60) | 实测 (17, 3, 19, 95, 87.67, 60)
+  ✓ rank qa8_b avg_rt(NULL 不污染): 期望 55 | 实测 55
+  ✓ rank qa8_c reply=None: 期望 None | 实测 None
+  ✓ rank qa8_c(avg_rt=125): 期望 125 | 实测 125
+  ✓ rank qa8_d avg_rt=None(自修点②): 期望 None | 实测 None
+  ✓ rank qa8_d reply=0.0: 期望 0.0 | 实测 0.0
+  ✓ rank qa8_e(new/neg): 期望 (3, 4) | 实测 (3, 4)
+  ✓ rank qa8_f(new/neg): 期望 (2, 1) | 实测 (2, 1)
+  ✓ SELF.customer_total: 期望 3 | 实测 3
+  ✓ SELF.today_new: 期望 5 | 实测 5
+  ✓ SELF.today_loss: 期望 1 | 实测 1
+  ✓ SELF.total_loss: 期望 3 | 实测 3
+  ✓ SELF.mom_new: 期望 -50.0 | 实测 -50.0
+  ✓ SELF.store-loss 门店集合: 期望 [3] | 实测 [3]
+  ✓ SELF 甲(new/loss/total/mom): 期望 (5, 1, 3, -50.0) | 实测 (5, 1, 3, -50.0)
+  ✓ SELF rank 成员: 期望 ['qa8_a'] | 实测 ['qa8_a']
+  ✓ DEPT.today_new: 期望 6 | 实测 6
+  ✓ DEPT.today_loss: 期望 3 | 实测 3
+  ✓ DEPT.total_loss: 期望 7 | 实测 7
+  ✓ DEPT store-loss 门店: 期望 [3] | 实测 [3]
+  ✓ DEPT 甲(new/loss/total/mom): 期望 (6, 3, 7, 0.0) | 实测 (6, 3, 7, 0.0)
+  ✓ DEPT rank 成员（子部门 qa8_b 不可见）: 期望 ['qa8_a', 'qa8_e'] | 实测 ['qa8_a', 'qa8_e']
+  ✓ SUB.today_new: 期望 11 | 实测 11
+  ✓ SUB.total_loss: 期望 25 | 实测 25
+  ✓ SUB store-loss 门店: 期望 [3, 5] | 实测 [3, 5]
+  ✓ viewer.customer_total: 期望 0 | 实测 0
+  ✓ viewer.today_new: 期望 0 | 实测 0
+  ✓ viewer.store-loss items: 期望 [] | 实测 []
+  ✓ viewer.rank items: 期望 [] | 实测 []

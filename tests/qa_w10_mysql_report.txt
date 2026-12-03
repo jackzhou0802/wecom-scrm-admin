@@ -1,0 +1,28 @@
+W10 T1 MySQL QA Report
+Date: 2026-11-22T12:03:08.826240
+DB: mysql
+Total: 23, Passed: 23, Failed: 0, Skipped: 0
+
+[PASS] U1a env 优先级高于表配置 
+[PASS] U1b build_engine_from_config 纯函数存在 
+[PASS] U1b+ 表配置存于 sqlite 元库（与业务库解耦） 
+[PASS] U1c sqlite 兜底路径正确 
+[PASS] U1d KEK 失败时抛出异常（防御正确） 
+[PASS] U2a MySQL engine 构建成功 
+[PASS] U2b SQLite engine 构建成功 
+[PASS] U2c MySQL charset=utf8mb4 已注入 
+[PASS] U3 MySQL 连接池参数正确 (pre_ping=True, recycle=3600) 
+[PASS] U4 无表首启兜底（create_all 自动建表） 
+[PASS] E1a 新建数据库配置 
+[PASS] E1b 配置列表密码脱敏 
+[PASS] E1c 更新数据库配置 
+[PASS] E1d 停用数据库配置（v1 API 不含 DELETE） 
+[PASS] E2a 测试连接成功 
+[PASS] E2b 测试连接失败（错误密码） 
+[PASS] E3a 启用配置返回 effective_after_restart 
+[PASS] E3b 全局唯一启用（自动停用旧配置） 
+[PASS] E4 dbconfig 审计落库 
+[PASS] R2 LIKE 大小写行为 MySQL LIKE '%test%' 匹配 'Test' = 1
+[PASS] R4 DateTime 精度 NOW()=2026-11-22 12:03:07, NOW(6)=2026-11-22 12:03:07.982685
+[PASS] R5 并发去重专项（由 W1/W2 MySQL 回归覆盖） 
+[PASS] N1 NULLS LAST 改造验证（4 处已替换） 

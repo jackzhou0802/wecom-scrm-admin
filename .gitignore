@@ -1,0 +1,9 @@
+data/
+server.log
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.db
+*.db-journal
