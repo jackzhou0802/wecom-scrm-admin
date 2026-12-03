@@ -123,6 +123,15 @@
 - **定时调度**（`app/sync/scheduler.py` + `main.py` lifespan 挂 `AsyncIOScheduler`）：cron 通讯录 03:00 / 行为统计 05:00（W8，落库后自动评估预警）+ interval 客户增量默认 30 分钟（`SCRM_DELTA_INTERVAL_MINUTES` 可调）；调度触发与初始化互斥（running 则本轮跳过）
 - **API**：`POST/GET /api/v1/wecom/sync/customer-init`（触发/列表/latest/进度/分片/resume）+ `POST/GET /api/v1/wecom/sync/customer-delta`（触发/latest 上轮概览）；前端同步任务页初始化卡片（进度条/分片明细/续跑）+ 增量卡片（立即执行 + 上轮结果）
 
+### 成员操作日志 + 操作预警（2026-11-27 上线，2026-12-03 规则校准）
+- **操作日志同步**（`app/sync/member_oper_log.py`）：企微 100178 接口，T-1 切 12 片（2h）× Semaphore 并发拉取 + cursor 翻页，detail_hash 幂等 upsert 明细表，日汇总表 `wecom_member_oper_log_daily`（GROUP BY userid+oper_type）为看板聚合唯一数据源；成员快照 `wecom_member_oper_log_member`（每日一次进程级缓存，含 dept_names 门店归属）
+- **操作类型枚举**（企微 100178 官方定义，2025/07/10 版）：1 添加外部联系人、2 删除外部联系人、3 标记企业客户、4 新设备登录、5 更换手机号、6 绑定微信号、7 换绑微信号、8 邀请成员、9 封禁登录、11 修改昵称、12 修改姓名、13 副设备登录、15 确认高级功能订单、16 应用变更、17 确认会话内容存档订单、20 封禁互通、21 锁定设备
+- **预警规则**（`_evaluate_oper_log_alerts`，2026-12-03 校准）：
+  - R2：单成员单日同一操作类型次数超阈值（high）。**添加外部联系人（type=1）不预警**（正常获客）；**删除外部联系人（type=2）单成员单日 >5 次（≥6）才预警**（`SCRM_OPERLOG_ALERT_DEL_EXTERNAL_DAILY`，默认 6）；其余类型维持 `SCRM_OPERLOG_ALERT_MEMBER_DAILY`（默认 3）
+  - R3：某操作类型全公司单日总量 > `SCRM_OPERLOG_ALERT_TYPE_DAILY`（默认 50，mid），userid 存哨兵 `__company__`；**添加外部联系人（type=1）排除**（正常获客量级大）
+  - 去重：UK (oper_date, rule_code, userid) upsert；R1/R4（敏感类型锚点）留占位
+- **操作预警 API**（`/api/v1/wecom/oper-log/alerts`）：分页列表支持 `status`（pending/claimed/done/ignored 四态）、`level`（high/mid）、`month`（YYYY-MM，覆盖 start/end）、`store_dept_id`（门店下钻，复用 `_member_store_ids_cached` + `_group_store_guard` 门店机制，域外返回空）；**门店筛选时排除 R3「全公司」哨兵记录**（不归属任何门店）
+
 ## 快速启动
 
 ```bash
@@ -336,6 +345,17 @@ W3 起，上述同步读接口均在 SQL 层按登录用户可见域（SELF/DEPT
 | `/{way_id}` | GET | 活码详情：get_contact_way 拉企微最新 config 合并回显（失败降级本地） |
 | `/{way_id}` | PUT | 修改活码：update_contact_way 全量 config 写回 + 本地同步 |
 | `/{way_id}` | DELETE | 删除活码：del_contact_way 写回（二维码即刻失效）+ 本地软删；重复删除 400 |
+
+## API（前缀 `/api/v1/wecom/oper-log`，操作日志 + 操作预警，需 `wecom:operlog:read` / `wecom:alertcenter:*`）
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| `/detail` | GET | 操作明细分页：`?start=&end=&oper_type=&userid=&keyword=&store_dept_id=&page=&page_size=`（门店筛选复用门店下钻机制） |
+| `/alerts` | GET | 操作预警分页：`?status=&level=&month=YYYY-MM&store_dept_id=&page=&page_size=`；月份覆盖日期范围；门店筛选排除 R3 全公司哨兵 |
+| `/alert-rules` | GET | 预警阈值只读展示（R2/R3 默认值 + env 覆盖） |
+| `/alerts/{id}` | PATCH | 预警状态流转（pending→claimed/done/ignored，行级 scope 收敛） |
+| `/store-options` | GET | 门店下拉选项（`wecom:operlog:read`） |
+| `/types` | GET | 操作类型聚合（前端类型下拉数据源） |
 
 ## API（前缀 `/api/v1/auth/users`，W3 新增，仅 admin）| 接口 | 方法 | 说明 |
 |---|---|---|
