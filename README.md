@@ -1,6 +1,6 @@
-# wecom-admin · 企微接入配置 + 通讯录同步 + 登录鉴权 + 行级数据权限 + 客户同步 + 标签库 + 客户群 + 批量群发 + 数据统计与预警 + 客户分配与获客（W9）
+# wecom-admin · 企微 SCRM 客户运营系统（W1~W11 + 朋友圈/操作日志/工作台/审计/报表/数据质量）
 
-企微 SCRM 客户运营系统：阶段一垂直切片（企微接入配置 + 密钥轮换 + 审计）、W1 通讯录同步（部门树 + 成员 + 门店映射 + 同步任务管理）、W2 登录鉴权 + RBAC（不透明 Token + 服务端会话，全部业务 API 鉴权）、W3 行级数据权限（可见域 SQL 层强制注入）+ 用户管理已交付；W4 客户同步 + 列表/详情（unionid 加密+盲索引、行级半连接过滤）；W5 企业标签库（同步/新增/删除写回企微）+ 客户打标签 + 本地备注 + 标签名称解析；W6 客户群同步（≤100 群主分批 + 81017 规避）+ 群列表/详情（群主归属行级过滤 + 成员身份标注 + unionid 脱敏），M2 收官；W7 批量群发任务 + 发送回执（M3 首包：add_msg_template 创建 + 成员级回执/触达明细两表落库 + 后台轮询状态机推进）；W8 数据统计与预警（M4：客户行为日统计本地持久化 + 统计看板五端点 + 预警规则/评估/站内通知）；W9 客户分配/转移 + 获客自动化（M5 收官：离职检测待分配池 + 离职分配/在职转接/群转移逐客户 errcode 如实落库 + 渠道活码 CRUD 写回企微 + 二维码回显）。
+企微 SCRM 客户运营系统：阶段一垂直切片（企微接入配置 + 密钥轮换 + 审计）、W1 通讯录同步（部门树 + 成员 + 门店映射 + 同步任务管理）、W2 登录鉴权 + RBAC（不透明 Token + 服务端会话，全部业务 API 鉴权）、W3 行级数据权限（可见域 SQL 层强制注入）+ 用户管理已交付；W4 客户同步 + 列表/详情（unionid 加密+盲索引、行级半连接过滤）；W5 企业标签库（同步/新增/删除写回企微）+ 客户打标签 + 本地备注 + 标签名称解析；W6 客户群同步（≤100 群主分批 + 81017 规避）+ 群列表/详情（群主归属行级过滤 + 成员身份标注 + unionid 脱敏），M2 收官；W7 批量群发任务 + 发送回执（M3 首包：add_msg_template 创建 + 成员级回执/触达明细两表落库 + 后台轮询状态机推进）；W8 数据统计与预警（M4：客户行为日统计本地持久化 + 统计看板五端点 + 预警规则/评估/站内通知）；W9 客户分配/转移 + 获客自动化（M5 收官：离职检测待分配池 + 离职分配/在职转接/群转移逐客户 errcode 如实落库 + 渠道活码 CRUD 写回企微 + 二维码回显）；W10 MySQL 迁移 + 客户初始化/定时增量同步；W11 会话内容存档（RSA/AES 解密 + 独立拉取引擎 + 死信 + 崩溃恢复）；另有朋友圈（任务/回执/预警/门店日统计）、成员操作日志 + 操作预警、工作台/KPI 快照/操作审计、报表订阅、数据质量监控、事件回调接收等增量功能。
 
 ## 功能
 
@@ -131,6 +131,33 @@
   - R3：某操作类型全公司单日总量 > `SCRM_OPERLOG_ALERT_TYPE_DAILY`（默认 50，mid），userid 存哨兵 `__company__`；**添加外部联系人（type=1）排除**（正常获客量级大）
   - 去重：UK (oper_date, rule_code, userid) upsert；R1/R4（敏感类型锚点）留占位
 - **操作预警 API**（`/api/v1/wecom/oper-log/alerts`）：分页列表支持 `status`（pending/claimed/done/ignored 四态）、`level`（high/mid）、`month`（YYYY-MM，覆盖 start/end）、`store_dept_id`（门店下钻，复用 `_member_store_ids_cached` + `_group_store_guard` 门店机制，域外返回空）；**门店筛选时排除 R3「全公司」哨兵记录**（不归属任何门店）
+
+### 朋友圈（moment，2026-11-25 设计，11-26 起交付）
+- **朋友圈任务**（`app/routers/moments.py` + `wecom_client/moment.py`）：本地创建任务（`add_moment_task` 提交异步创建，成员在企微客户端确认后才发表，**不做直接外发**）；列表/详情（三要素 + 发表率 + 门店列 + 门店筛选）；可见域按创建人过滤（`visible_task_creators`，admin 全量）
+- **回执两阶段轮询**（`app/sync/moment_poller.py` + `moment_receipt.py`）：任务状态机推进 + 回执/送达明细/互动落库（`wecom_moment_task` / `wecom_moment_send_detail` / `wecom_moment_interaction`）；`moment_display.py` 送达计数对账；回调实时留 P2
+- **朋友圈预警**（`app/moment_alerts.py`，独立于 W8 行为预警）：三规则本地代理（发表率偏低 `publish_low` / 触达骤降 `reach_drop` / 触达大增 `reach_spike`），逐店逐日 + 逐任务，每日 08:50 评估 [T-2, T-1]，去重键 (rule, 日期, store, task)；门店行级 = 任一执行成员命中可见门店即可见
+- **门店日统计**（`app/sync/moment_display.py` 内 `moment_store_daily`）：朋友圈触达按门店归集日统计
+
+### 会话内容存档（W11，2026-11-22 交付）
+- **独立凭证体系**：会话存档 secret + RSA 公私钥与客户联系 secret 严格隔离（独立 token scope `chatarchive`）
+- **解密原语**（`app/crypto_archive.py`）：RSA-2048/PKCS#1 v1.5 + AES-256-CBC（IV=key[:16] PKCS7），与 `app/crypto.py` 信封加密（KEK/DEK）两套原语严禁混用
+- **独立拉取引擎**（`app/sync/chatarchive.py`，不继承 SyncRunner）：游标持久化 + 按 `publickey_ver` 解密 + 死信（`wecom_chat_archive_deadletter`）+ 媒体窗口拉取（`wecom_client/msgaudit.py` getchatdata/getmedia）+ 落库 + 统计聚合 + 崩溃恢复；5 分钟 interval 调度
+- **路由**（`app/routers/chatarchive.py`）：存档员工管理 / 配置 / 同步触发 / 会话查看统计；明文查看与媒体回显标记 T3 留待实现
+- **事件回调接收**（`app/routers/wecom_callback.py` + `wecom_client/callback_crypto.py`）：验签 + AES 解密 + receive_id 校验 + 幂等 + 重放防护；长连接 EventReceiver（`wecom_client/longconn.py`）仍为占位待联调
+
+### 工作台 / KPI 快照 / 操作审计（2026-12-01 交付）
+- **工作台首页**（`app/routers/dashboard.py`）：`GET /summary` 聚合接口（权限 `wecom:stat:read`）
+- **KPI 时序快照**（`app/sync/kpi_snapshot.py`）：每日 06:00 固化全司 5 项存量 KPI（口径复用 stats.py，`wecom_kpi_snapshot` uk_snap_metric_date_store 幂等）
+- **操作审计**（`app/audit.py` + `app/routers/audit.py`）：独立会话埋点 + rbac deny 埋点 + view 埋点；`/wecom/audit/logs|export` 只追加台账（`system:audit:read` 仅 admin/ops_manager）
+
+### 报表订阅 / 数据质量监控（2026-12 交付）
+- **报表订阅**（`app/routers/reports.py` + `app/report_subscription.py`）：订阅列表（含最近发送状态）/ 新建 / 修改（启停/时刻/收件人/周期）/ 删除（软删）/ 手动立即发送（验证 SMTP 链路，回写最近发送状态）
+- **数据质量监控**（`app/routers/data_quality.py`）：聚合页（归属率 / 任务健康 / 快照覆盖 / 全量完成度 / 字段缺失率），`GET /api/v1/wecom/data-quality/summary`
+
+### 规则标签 / 流失快照 / 群统计
+- **规则标签**（`app/sync/rule_tags.py` + `app/routers/tags.py`）：客户规则标签名目录（`wecom_rule_tag_name` 目录化）
+- **流失快照**（`app/sync/stats.py` 内）：跟进关系快照解除口径的客户流失事件（`wecom_follow_loss_event`）
+- **群统计**（`app/sync/group_stats.py`）：客户群维度统计聚合
 
 ## 快速启动
 
