@@ -668,7 +668,7 @@
 
         <div class="card">
           <div class="card-hd">
-            <div class="card-title">门店流失看板<small id="storeloss-note">今日 / 昨日新增与流失、流失环比、累计流失；仅统计可见门店</small></div>
+            <div class="card-title">门店流失看板<small id="storeloss-note">今日 / 昨日新增与流失、流失环比、累计流失；新增为本地实时口径（仅主动添加，交接/分配不计），流失为官方口径次日出数；仅统计可见门店</small></div>
           </div>
           <div class="tbl-wrap">
             <table class="tbl">
@@ -886,7 +886,7 @@
           </div>
           <div class="alert info">
             <svg class="ico"><use href="#i-info"/></svg>
-            指标口径：客户关系总数/纯客户数为存量快照（截至最近同步，与区间无关）；新增客户/删除拉黑/群新增/群消息为区间合计（环比 vs 上一等长周期）；群总数/群人数/有消息群为期末快照（区间末日，无数据回退最近有数据日）；活跃成员=区间内有聊天行为（人次合计）。
+            指标口径：客户关系总数/纯客户数为存量快照（截至最近同步，与区间无关）；新增客户/删除拉黑/群新增/群消息为区间合计（环比 vs 上一等长周期）；群总数/群人数/有消息群为期末快照（区间末日，无数据回退最近有数据日）；活跃成员=区间内有聊天行为（人次合计）。新增客户为本地口径：仅统计主动添加（add_way∈1..16），离职/在职交接与管理员分配（add_way=201/202）不计入。
           </div>
         </div>
         <div id="store-an-wrap"><div class="empty" style="padding:40px 0">加载中…</div></div>
@@ -2770,7 +2770,7 @@
 
 <div id="msgwrap"></div>
 
-<script src="js/admin.js?v=20261204d"></script>
+<script src="js/admin.js?v=20261204e"></script>
 <script src="js/config-page.js?v=20261124c"></script>
 </body>
 </html>
