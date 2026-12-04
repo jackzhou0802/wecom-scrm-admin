@@ -197,12 +197,17 @@
 
 ### 3.4 处置
 
-**复用现有统一处置链路**，不新建端点：
-- `alertcenter` 源 → `PATCH /api/v1/wecom/oper-log/alerts/{id}`
-- `w8` 源 → `PATCH /api/v1/wecom/alert-records/{id}`
-- `moment` 源 → 现有朋友圈预警处置端点
+**复用现有统一处置链路**，不新建端点（已核实的真实路径）：
 
-前端统一走 `openAlertDisp(source, row, infoText, reload)`（`admin.js` 已有）。
+| source | 方法与路径 | 现有实现 |
+|---|---|---|
+| `w8` | `PUT /api/v1/wecom/alerts/{record_id}` | `app/routers/alerts.py` `handle_alert_record`（`records_router` prefix=`/api/v1/wecom/alerts`） |
+| `alertcenter` | `PATCH /api/v1/wecom/oper-log/alerts/{id}` | `app/routers/oper_log.py`（router prefix=`/api/v1/wecom/oper-log`） |
+| `moment` | `POST /api/v1/wecom/moments/alerts/{id}/ack` | `app/routers/moments.py`（router prefix=`/api/v1/wecom/moments`） |
+
+前端统一走 `openAlertDisp(source, row, infoText, reload)`（`admin.js` 已有，4864 行）。
+状态映射统一用 `app/alert_disposition.py` 的 `raw_to_unified` / `unified_to_raw`，
+**不要**在前端另写一套状态映射。
 
 ---
 
@@ -240,3 +245,47 @@
 - 暂存目录独立：`/tmp/msd_qa/wecom-admin-w49`（防并行冲突）。
 - 发布两阶段：stage1 构建+md5+static diff+备份 → stage2 守卫 RUNNING=0+切换+重启+实证。
 - 前端版本号：`v=20261204g`（本批统一）。
+
+---
+
+## 七、前端页面接入约定（Agent C 必读）
+
+### 7.1 页面与导航
+
+- 新页面 id：`page-alertboard`，菜单 key：`alertboard`，菜单名：**预警看板**
+- 挂在 `MODULES.stat.subs` 中，**插在 `{ page: "alert", name: "预警中心" }` 之前**
+- 权限 perm：`wecom:alert:read`（复用现有，不新增权限点）
+- `onPageShown` 中加：`if(page === "alertboard"){ loadAlertBoard(); }`
+
+### 7.2 脚本与样式
+
+- 新建 `static/js/alert-board.js`，在 `index.html` 中于 `admin.js` **之后**引入：
+  `<script src="js/alert-board.js?v=20261204g"></script>`
+- 新样式追加到 `static/css/admin.css` **末尾**，所有新 class 加 `ab-` 前缀防撞
+- `admin.js` 只允许**追加**（新增 `loadAlertBoard` 等函数 + `onPageShown` 加一行 +
+  `MODULES.stat.subs` 加一项），**禁止**重排/删除既有函数
+
+### 7.3 视觉与交互要求（用户明确：亮眼直观、鼠标悬停即有交互）
+
+- 卡片墙：按 `domain` 分组（客户 / 操作 / 朋友圈），每组内按契约排序
+- 卡片必须有的 hover 反馈：轻微上浮（`translateY(-2px)`）+ 边框高亮 + 阴影加深，
+  过渡 150ms；鼠标移入时卡片底部浮出「查看明细 ›」提示
+- 级别用左侧色条 + 徽标双编码（不能只靠颜色）：high=红 / mid=橙 / low=蓝灰
+- 数字用等宽字体（`font-variant-numeric: tabular-nums`）
+- 待处置数为 0 的卡片置灰（降低不透明度）但仍可点开看历史
+- 弹层明细：表格行 hover 高亮，行内直接「认领 / 处理 / 忽略」按钮
+- 弹层支持 ESC 关闭、点击遮罩关闭
+- 颜色一律用 CSS 变量，**禁止硬编码 hex**（主题切换要求）
+
+### 7.4 跳转到既有明细页
+
+`drill.page` → 目标页面 key 映射：
+
+| drill.page | 目标 page key | 需携带参数 |
+|---|---|---|
+| `operlog` | `operalert` | `rule_code`、`start`、`end`、`store_dept_id` |
+| `stats` | `statboard` | `store_dept_id`、`start`、`end` |
+| `moments` | `momentlist` | `rule_code`、`date` |
+| `lossdetail` | `statboard`（流失明细区块） | `store_dept_id`、`start`、`end` |
+
+跳转后需在目标页把筛选条件填进现有控件并触发一次加载（复用现有 load 函数）。
