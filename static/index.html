@@ -15,7 +15,7 @@
      页面：① 组织权限→部门与门店 ② 系统管理→企微接入配置 ③ 系统管理→同步任务管理
      原生 JS + fetch，零依赖；UTF-8
      ============================================================ -->
-<link rel="stylesheet" href="css/admin.css?v=20261203n">
+<link rel="stylesheet" href="css/admin.css?v=20261204a">
 </head>
 <body>
 
@@ -896,7 +896,7 @@
       <section class="page" id="page-operlog">
         <div class="card">
           <div class="card-hd">
-            <div class="card-title">成员操作日志<small>T-1 口径：每日 04:00 定时拉取昨日全量（100178），手动补拉任意次安全（幂等）；区间支持最近7天/周/月/年/自定义；行级按可见域过滤</small></div>
+            <div class="card-title">成员操作日志<small>T-1 口径：每日 04:00 定时拉取昨日全量（100178），手动补拉任意次安全（幂等）；区间支持按日/最近7天/周/月/年/自定义 + 门店筛选（未匹配门店成员归属 HO）；行级按可见域过滤</small></div>
             <div style="display:flex;gap:10px;align-items:center">
               <span class="tag neutral" id="oper-date-tag">统计区间 —</span>
               <button class="btn" id="btn-oper-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
@@ -906,6 +906,7 @@
           <div class="fl" style="margin-top:12px"><label>区间</label>
               <div class="chip-seg">
             <button class="chip active" data-range="d7">最近 7 天</button>
+            <button class="chip" data-range="day">按日</button>
             <button class="chip" data-range="week">按周</button>
             <button class="chip" data-range="month">按月</button>
             <button class="chip" data-range="year">按年</button>
@@ -913,6 +914,7 @@
           </div>
           </div>
           <div class="fl" style="margin-top:10px" id="oper-range-pickers" hidden><label>筛选</label>
+            <input type="date" class="inp w140" id="oper-day" title="按日：单日统计（截至昨日）" hidden>
             <select class="sel w200" id="oper-week" title="按周：周一为一周起点，本周截至昨日" hidden></select>
             <select class="sel w140" id="oper-month" title="按月：整月（本月截至昨日）" hidden></select>
             <select class="sel w120" id="oper-year" title="按年：整年（本年截至昨日）" hidden></select>
@@ -920,6 +922,9 @@
             <span hidden>至</span>
             <input type="date" class="inp w140" id="oper-end" title="自定义截止日（含）" hidden>
             <button class="btn btn-primary" id="btn-oper-apply" hidden>应用</button>
+          </div>
+          <div class="fl" style="margin-top:10px"><label>门店</label>
+            <select class="sel w160" id="oper-store" title="按成员归属门店过滤；未匹配任何门店的成员归属 HO"><option value="">全部门店</option></select>
           </div>
           <div class="alert info">
             <svg class="ico"><use href="#i-info"/></svg>
@@ -929,7 +934,7 @@
         <div id="oper-an-wrap"><div class="empty" style="padding:40px 0">加载中…</div></div>
 
         <div class="card" style="margin-top:12px">
-          <div class="card-hd"><div class="card-title">操作预警<small>R2/R3 触发记录 · 同日同规则同成员去重 · 状态：未处理/已处理</small></div>
+          <div class="card-hd"><div class="card-title">操作预警<small>R2/R3 触发记录 · 同日同规则同成员去重 · 状态：未处理/已处理 · 门店筛选未匹配门店成员归 HO（全公司预警无门店）</small></div>
             <span class="tag neutral" id="oper-alert-total">共 0 条</span></div>
           <div class="filters">
             <div class="fl"><label>状态</label>
@@ -953,8 +958,8 @@
             </div>
           </div>
           <div class="tbl-wrap"><table class="tbl"><thead><tr>
-            <th>日期</th><th>规则</th><th style="min-width:120px">成员</th><th>部门</th><th>级别</th><th style="min-width:220px">触发明细</th><th>状态</th>
-          </tr></thead><tbody id="tb-oper-alert"><tr><td colspan="7"><div class="empty">加载中…</div></td></tr></tbody></table></div>
+            <th>日期</th><th>规则</th><th style="min-width:120px">成员</th><th>门店</th><th>部门</th><th>级别</th><th style="min-width:220px">触发明细</th><th>状态</th>
+          </tr></thead><tbody id="tb-oper-alert"><tr><td colspan="8"><div class="empty">加载中…</div></td></tr></tbody></table></div>
           <div class="pager">
             <button class="pg-btn" onclick="operAlertGo(-1)" id="oper-alert-prev">‹</button>
             <span id="oper-alert-cur-page">1 / 1</span>
@@ -969,7 +974,6 @@
             <div class="fl"><label>操作类型</label><select class="sel w140" id="oper-detail-type"><option value="">全部类型</option></select></div>
             <div class="fl"><label>成员</label><select class="sel w160" id="oper-detail-member"><option value="">全部成员</option></select></div>
             <div class="fl"><label>成员姓名</label><input class="inp w140" id="oper-detail-kw" placeholder="姓名关键字"></div>
-            <div class="fl"><label>所属门店</label><select class="sel w140" id="oper-detail-store"><option value="">全部门店</option></select></div>
             <div class="filter-actions">
               <button class="btn btn-primary" onclick="operDetailSearch()">查询</button>
               <button class="btn" onclick="operDetailReset()">重置</button>
@@ -2766,7 +2770,7 @@
 
 <div id="msgwrap"></div>
 
-<script src="js/admin.js?v=20261203n"></script>
+<script src="js/admin.js?v=20261204a"></script>
 <script src="js/config-page.js?v=20261124c"></script>
 </body>
 </html>

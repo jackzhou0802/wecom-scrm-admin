@@ -7741,6 +7741,12 @@ function operRangeFromMode(){
     var s = new Date(); s.setDate(s.getDate() - 7);
     return { start: fmtDateISO(s), end: ys };
   }
+  if(mode === "day"){
+    /* 按日（20261204a）：单日统计；未选/未来日期钳制到昨日（T-1 口径） */
+    var dv = $("oper-day").value;
+    if(!dv || dv > ys) dv = ys;
+    return { start: dv, end: dv };
+  }
   if(mode === "week"){
     var v = ($("oper-week").value || "").split("|");
     return v.length === 2 ? { start: v[0], end: v[1] } : { start: ys, end: ys };
@@ -7764,6 +7770,13 @@ function _operRangeQuery(){
   return (r && r.start && r.end) ? "&start=" + r.start + "&end=" + r.end : "";
 }
 
+/* —— 看板级门店筛选（20261204a）：概览/趋势/类型分布/预警/明细共用；
+   value="0" 即 HO（未匹配门店成员）——注意字符串 "0" 为真值，不能用 (s ?) 判断 —— */
+function _operStoreQuery(){
+  var s = $("oper-store") ? $("oper-store").value : "";
+  return (s !== "") ? "&store_dept_id=" + encodeURIComponent(s) : "";
+}
+
 /* —— 看板整体加载 —— */
 function loadOperLogBoard(){
   operRange = operRangeFromMode();
@@ -7776,7 +7789,7 @@ function loadOperLogBoard(){
 
 async function loadOperOverview(){
   try{
-    var data = await api("GET", OPERLOG_API + "/overview?1=1" + _operRangeQuery());
+    var data = await api("GET", OPERLOG_API + "/overview?1=1" + _operRangeQuery() + _operStoreQuery());
     $("oper-date-tag").textContent = "统计区间 " + data.start_date + " ~ " + data.end_date;
     renderOperOverview(data);
   }catch(e){
@@ -7816,8 +7829,8 @@ function renderOperOverview(data){
 
 async function loadOperTrendAndTypes(){
   try{
-    var trend = await api("GET", OPERLOG_API + "/trend?1=1" + _operRangeQuery());
-    var types = await api("GET", OPERLOG_API + "/types?1=1" + _operRangeQuery());
+    var trend = await api("GET", OPERLOG_API + "/trend?1=1" + _operRangeQuery() + _operStoreQuery());
+    var types = await api("GET", OPERLOG_API + "/types?1=1" + _operRangeQuery() + _operStoreQuery());
     var html = "";
     var dates = (trend.items || []).map(function(p){ return String(p.oper_date).slice(5); });
     if(dates.length > 1){
@@ -7870,7 +7883,7 @@ function _operAlertDetailText(detail){
 async function loadOperAlerts(){
   /* 空值不传参：后端 pattern 校验空串会 422（2026-11-30 线上「操作预警加载失败」根因） */
   var st = $("oper-alert-status").value || "", lv = $("oper-alert-level").value || "";
-  var url = OPERLOG_API + "/alerts?page=" + operAlert.page + "&page_size=10" + _operRangeQuery()
+  var url = OPERLOG_API + "/alerts?page=" + operAlert.page + "&page_size=10" + _operRangeQuery() + _operStoreQuery()
     + (st ? "&status=" + st : "") + (lv ? "&level=" + lv : "");
   try{
     var data = await api("GET", url);
@@ -7883,7 +7896,7 @@ async function loadOperAlerts(){
     $("oper-alert-next").disabled = operAlert.page >= operAlert.pages;
     var tb = $("tb-oper-alert");
     if(!(data.items || []).length){
-      tb.innerHTML = '<tr><td colspan="7"><div class="empty">该区间暂无预警</div></td></tr>';
+      tb.innerHTML = '<tr><td colspan="8"><div class="empty">该筛选条件下暂无预警</div></td></tr>';
       return;
     }
     tb.innerHTML = data.items.map(function(a){
@@ -7896,6 +7909,7 @@ async function loadOperAlerts(){
         + "<td>" + esc(a.oper_date) + "</td>"
         + "<td>" + esc(a.rule_code) + '<span class="cell-sub" style="margin:0 0 0 2px">' + esc(operRuleLabel(a.rule_code)) + '</span></td>'
         + "<td>" + member + "</td>"
+        + "<td>" + esc(a.store_name || "—") + "</td>"
         + "<td>" + esc(a.dept_names || "—") + "</td>"
         + "<td>" + levelTag + "</td>"
         + '<td style="max-width:260px;word-break:break-all">' + esc(_operAlertDetailText(a.detail)) + "</td>"
@@ -7903,7 +7917,7 @@ async function loadOperAlerts(){
         + "</tr>";
     }).join("");
   }catch(e){
-    $("tb-oper-alert").innerHTML = '<tr><td colspan="7"><div class="empty">加载失败：' + esc(e.message) + '</div></td></tr>';
+    $("tb-oper-alert").innerHTML = '<tr><td colspan="8"><div class="empty">加载失败：' + esc(e.message) + '</div></td></tr>';
   }
 }
 function operAlertSearch(){ operAlert.page = 1; loadOperAlerts(); }
@@ -7932,10 +7946,12 @@ async function fillOperDetailOptions(){
       return '<option value="' + esc(m.userid) + '">' + esc(m.name || m.userid) + '</option>';
     }).join("");
   }catch(e){ /* 下拉失败不阻断 */ }
-  /* 门店下拉：操作日志域专用 /store-options（scope 感知，权限=operlog:read） */
+  /* 门店下拉（20261204a）：看板级共享 #oper-store（概览/趋势/分布/预警/明细统一
+     门店筛选），操作日志域专用 /store-options（scope 感知，权限=operlog:read）；
+     首个选项为 HO（dept_id=0，未匹配门店成员） */
   try{
     var sd = await api("GET", OPERLOG_API + "/store-options");
-    var ssel = $("oper-detail-store");
+    var ssel = $("oper-store");
     if(ssel){
       ssel.innerHTML = '<option value="">全部门店</option>' + (sd.items || []).map(function(s){
         return '<option value="' + esc(s.dept_id) + '">' + esc(s.name) + '</option>';
@@ -7945,15 +7961,15 @@ async function fillOperDetailOptions(){
 }
 
 function _operDetailFilterQuery(){
+  /* 门店筛选已上移为看板级 #oper-store（_operStoreQuery，loadOperDetail 拼接） */
   var t = $("oper-detail-type").value, u = $("oper-detail-member").value, kw = $("oper-detail-kw").value.trim();
-  var s = $("oper-detail-store") ? $("oper-detail-store").value : "";
   return (t ? "&oper_type=" + t : "") + (u ? "&userid=" + encodeURIComponent(u) : "")
-    + (kw ? "&keyword=" + encodeURIComponent(kw) : "") + (s ? "&store_dept_id=" + s : "");
+    + (kw ? "&keyword=" + encodeURIComponent(kw) : "");
 }
 
 async function loadOperDetail(){
   var url = OPERLOG_API + "/detail?page=" + operDetail.page + "&page_size=" + operDetail.pageSize + _operRangeQuery()
-    + _operDetailFilterQuery();
+    + _operStoreQuery() + _operDetailFilterQuery();
   try{
     var data = await api("GET", url);
     operDetail.total = data.total || 0;
@@ -7996,7 +8012,6 @@ async function loadOperDetail(){
 function operDetailSearch(){ operDetail.page = 1; loadOperDetail(); }
 function operDetailReset(){
   $("oper-detail-type").value = ""; $("oper-detail-member").value = ""; $("oper-detail-kw").value = "";
-  if($("oper-detail-store")) $("oper-detail-store").value = "";
   operDetail.page = 1; loadOperDetail();
 }
 function operDetailGo(d){
@@ -8014,16 +8029,16 @@ async function operExportCsv(){
     var rows = [], page = 1, total = 0;
     while(page <= 50){
       var data = await api("GET", OPERLOG_API + "/detail?page=" + page + "&page_size=100"
-        + _operRangeQuery() + _operDetailFilterQuery());
+        + _operRangeQuery() + _operStoreQuery() + _operDetailFilterQuery());
       total = data.total || 0;
       (data.items || []).forEach(function(r){
         rows.push([String(r.oper_time).slice(0, 19), r.member_name || "", r.userid,
-          r.dept_names || "", operTypeLabel(r.oper_type), String(r.payload || "")]);
+          r.store_name || "", r.dept_names || "", operTypeLabel(r.oper_type), String(r.payload || "")]);
       });
       if(page * 100 >= total || !(data.items || []).length) break;
       page++;
     }
-    var header = ["操作时间", "成员姓名", "成员userid", "部门", "操作类型", "记录详情"];
+    var header = ["操作时间", "成员姓名", "成员userid", "所属门店", "部门", "操作类型", "记录详情"];
     var csv = "\uFEFF" + header.join(",") + "\n" + rows.map(function(r){
       return r.map(function(c){ return '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"'; }).join(",");
     }).join("\n");
@@ -8055,6 +8070,7 @@ $("btn-oper-refresh").onclick = function(){ loadOperLogBoard(); };
 
 /* —— 区间筛选事件（镜像门店页） —— */
 $("oper-date-tag").dataset.rangeMode = "d7";
+$("oper-day").max = _yesterdayISO();          /* 按日上限=昨日（T-1） */
 buildStoreWeekOptions($("oper-week"));
 buildMonthOptions($("oper-month"));
 buildStoreYearOptions($("oper-year"));
@@ -8067,6 +8083,7 @@ Array.prototype.forEach.call(document.querySelectorAll('#page-operlog .chip[data
     var mode = chip.dataset.range;
     $("oper-date-tag").dataset.rangeMode = mode;
     $("oper-range-pickers").hidden = (mode === "d7");
+    $("oper-day").hidden = mode !== "day";
     $("oper-week").hidden = mode !== "week";
     $("oper-month").hidden = mode !== "month";
     $("oper-year").hidden = mode !== "year";
@@ -8077,9 +8094,11 @@ Array.prototype.forEach.call(document.querySelectorAll('#page-operlog .chip[data
     if(mode !== "custom"){ operRange = operRangeFromMode(); loadOperLogBoard(); }
   };
 });
+$("oper-day").onchange = function(){ operRange = operRangeFromMode(); loadOperLogBoard(); };
 $("oper-week").onchange = function(){ operRange = operRangeFromMode(); loadOperLogBoard(); };
 $("oper-month").onchange = function(){ operRange = operRangeFromMode(); loadOperLogBoard(); };
 $("oper-year").onchange = function(){ operRange = operRangeFromMode(); loadOperLogBoard(); };
+$("oper-store").onchange = function(){ operAlert.page = 1; operDetail.page = 1; loadOperLogBoard(); };
 $("btn-oper-apply").onclick = function(){
   if($("oper-date-tag").dataset.rangeMode !== "custom"){
     operRange = operRangeFromMode(); loadOperLogBoard(); return;
