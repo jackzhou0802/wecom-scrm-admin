@@ -73,6 +73,10 @@ TASK_TYPE_CUSTOMER_DELTA = "customer_delta"
 # 0 未知 / 201 共享 / 202 分配 / 22 / 24 等一切流转、被动来源。流失不受影响，
 # 仍走官方 negative_feedback_cnt（见各接口注释）。
 ADD_WAY_ACTIVE = frozenset(range(1, 17))  # add_way ∈ 1..16 才算真实新增
+# 交接来源（离职继承/管理员分配路径）：客户仍被其他成员以此类 add_way 有效持有，
+# 则本成员的解除实为内部交接而非客户删除/拉黑（仅影响流失明细 loss_type 标注，
+# 流失统计数字不受影响——数字走官方 92132 negative_feedback_cnt，官方口径不含交接）。
+ADD_WAY_TRANSFER = frozenset((201, 202))
 
 # ---------------------------------------------------------------------------
 # 进程内 TTL 缓存（性能优化 2026-11-27）
@@ -1907,6 +1911,31 @@ def stat_loss_detail(
 
     # 名称批量解析（防 N+1）：客户 / 成员 / 门店（成员主部门门店近似）
     ext_ids = [r.external_userid for r in rows]
+
+    # 交接识别（方案 A，2026-12-04）：wecom_follow_loss_event 记录一切 1→0 解除
+    # （交接也会解除原跟进关系），无法在落库时区分原因。此处按页（≤100 行）做
+    # 一次 IN 查询：客户当前仍被「其他成员」以 add_way∈{201,202} 有效持有 →
+    # 本次解除实为交接（离职继承/管理员分配），loss_type 标「内部交接」；
+    # 否则维持「删除/拉黑」。已知近似：若客户被交接后又发生真实删除，原流失行
+    # 已无法回溯当时是否为交接，按持有现状标注。
+    transfer_holders: Dict[str, Set[str]] = {}
+    if ext_ids:
+        holder_rows = db.execute(
+            select(
+                WeComCustomerFollow.external_userid,
+                WeComCustomerFollow.wecom_userid,
+            ).where(
+                WeComCustomerFollow.status == 1,
+                WeComCustomerFollow.add_way.in_(ADD_WAY_TRANSFER),
+                WeComCustomerFollow.external_userid.in_(ext_ids),
+            )
+        ).all()
+        for euid, uid in holder_rows:
+            transfer_holders.setdefault(euid, set()).add(uid)
+
+    def _is_handover(r: WeComFollowLossEvent) -> bool:
+        return bool((transfer_holders.get(r.external_userid) or set()) - {r.wecom_userid})
+
     customer_map: Dict[str, str] = {}
     if ext_ids:
         customer_map = {
@@ -1939,7 +1968,7 @@ def stat_loss_detail(
             member_userid=r.wecom_userid,
             member_name=member_map.get(r.wecom_userid, ""),
             store_name=store_map.get(r.wecom_userid) or None,
-            loss_type="删除/拉黑",
+            loss_type="内部交接" if _is_handover(r) else "删除/拉黑",
             loss_date=r.loss_time,
             follow_state=r.follow_state,
             add_time=r.add_time,
