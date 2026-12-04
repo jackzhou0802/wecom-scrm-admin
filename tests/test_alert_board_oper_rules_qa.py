@@ -67,11 +67,10 @@ SEED_MEMBERS = [
     ("dev_edge", "登录边界", [11], 1),       # 新设备登录 3 → 不命中
     ("add_user", "添加员工", [10], 1),       # 添加客户 99 → 不预警
 ]
-# 12 个成员用于锁定设备（>10 人去重）
-LOCK_USERS = [f"lock{i:02d}" for i in range(1, 12)]   # 11 人 → 命中
-LOCK_EXTRA = "lock_extra"                              # 同一人多次 → 不增加人数
+# 11 个成员用于锁定设备（>10 人去重）；lock01 额外多次操作以验证「按去重人数而非次数」
+LOCK_USERS = [f"lock{i:02d}" for i in range(1, 12)]   # 11 人 → 命中（>10）
 
-for i, u in enumerate(LOCK_USERS + [LOCK_EXTRA]):
+for i, u in enumerate(LOCK_USERS):
     SEED_MEMBERS.append((u, f"锁定员工{i:02d}", [11], 1))
 
 
@@ -129,8 +128,8 @@ def seed():
         ("add_user", 1, 99),          # 添加客户 → 不预警
     ]
     for u in LOCK_USERS:
-        oper_rows.append((u, 21, 2))          # 11 人各 2 次
-    oper_rows.append((LOCK_EXTRA, 21, 50))    # 1 人 50 次（不增加去重人数）
+        # lock01 操作 52 次、其余各 2 次 → 操作次数合计 72，去重成员数 11
+        oper_rows.append((u, 21, 52 if u == "lock01" else 2))
 
     for userid, otype, cnt in oper_rows:
         _ex(
