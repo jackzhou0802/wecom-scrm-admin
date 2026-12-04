@@ -71,26 +71,10 @@ W8_DIMENSION = "store"
 ALERTED_OPER_TYPES: Set[int] = {2, 4, 21}
 
 # 兜底操作类型中文名（app/oper_types.py 由规则引擎 agent 创建，缺失时用本表）
-_FALLBACK_OPER_TYPE_NAMES: Dict[int, str] = {
-    1: "添加客户",
-    2: "删除客户",
-    3: "发起外部群聊",
-    4: "新设备登录",
-    5: "封禁登录",
-    6: "换手机号",
-    7: "换绑微信号",
-    8: "邀请成员",
-    9: "修改昵称",
-    10: "修改企业名",
-    11: "应用变更",
-    21: "锁定设备",
-    22: "解锁设备",
-}
-
-try:  # 规则引擎 agent 尚未创建该文件时的兜底
-    from app.oper_types import OPER_TYPE_NAMES  # type: ignore
-except ImportError:  # pragma: no cover - 取决于并行 agent 交付顺序
-    OPER_TYPE_NAMES = dict(_FALLBACK_OPER_TYPE_NAMES)
+# 操作类型中文名：**单一来源** app/oper_types.py（2026-12-04 payload 实证校正）。
+# 不再保留本地副本——三份副本（oper_types / 本文件 / admin.js）正是 12-04 映射冲突的
+# 根源（当时本文件与 oper_types 都按错误枚举写，与前端线上校准结果冲突）。
+from app.oper_types import ALERTED_OPER_TYPES, OPER_TYPE_NAMES  # noqa: E402
 
 _LEVEL_WEIGHT = {"high": 3, "mid": 2, "low": 1}
 _LEVEL_LABEL = {"high": "高级", "mid": "中级", "low": "低级"}
@@ -1122,15 +1106,7 @@ def _build_moment_items(
 def get_alert_board_oper_types(
     login: LoginUser = Depends(require_perm(PERM_ALERT_READ)),
 ) -> schemas.AlertBoardOperTypesResponse:
-    names: Dict[int, str] = dict(_FALLBACK_OPER_TYPE_NAMES)
-    try:
-        for code, name in (OPER_TYPE_NAMES or {}).items():
-            c = _int_or_none(code)
-            if c is None:
-                continue
-            names[c] = str(name)
-    except Exception:  # noqa: BLE001
-        logger.exception("OPER_TYPE_NAMES 读取失败，使用兜底映射")
+    names: Dict[int, str] = dict(OPER_TYPE_NAMES)
     items = [
         schemas.AlertBoardOperTypeItem(
             code=code, name=names[code], alerted=code in ALERTED_OPER_TYPES

@@ -1913,23 +1913,25 @@ class WeComMemberOperLogMember(Base):
 class WeComOperLogAlert(Base):
     """成员操作日志预警表（按 P1 预警中心口径预设计，OPER_LOG_tech §3.4）。
 
-    - 同日同规则同成员去重（UK：oper_date+rule_code+userid）；R2 同一成员多种
-      类型超阈值合并为一条，明细进 detail JSON
-    - R3（全公司口径）userid 存哨兵值 __company__（评审遗留项已定死）
+    - 同日同规则同成员去重（UK：oper_date+rule_code+userid）；明细进 detail JSON
+    - 全公司口径 userid 存哨兵值 __company__（评审遗留项已定死）
     - status：pending / done（M2 预警中心页面处理状态机）
+    - 2026-12-04（feat/alert-board-v2）：rule_code 由旧 R2/R3 改为 4 条新规则
+      R_DEL_MEMBER / R_DEL_COMPANY / R_NEW_DEVICE / R_DEVICE_LOCK；
+      旧 R2/R3 存量记录（203 条）保留留档，新引擎不再刷新。
     """
 
     __tablename__ = "wecom_oper_log_alert"
     __table_args__ = (
         UniqueConstraint("oper_date", "rule_code", "userid", name="uk_ola_date_rule_user"),
         Index("idx_ola_date_status", "oper_date", "status"),
-        {"comment": "成员操作日志预警（R2/R3，同日同规则同成员去重）"},
+        {"comment": "成员操作日志预警（2026-12-04 起 4 条规则，同日同规则同成员去重）"},
     )
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
     oper_date: Mapped[date] = mapped_column(Date, nullable=False, comment="预警归属日期（T-1）")
-    rule_code: Mapped[str] = mapped_column(String(16), nullable=False, comment="规则码（R2=单成员单日同类 / R3=单日类型总量；R1/R4 占位）")
-    userid: Mapped[str] = mapped_column(String(64), nullable=False, comment="成员 userid（R3 全公司口径存哨兵 __company__）")
+    rule_code: Mapped[str] = mapped_column(String(16), nullable=False, comment="规则码（R_DEL_MEMBER 单员工删除客户 / R_DEL_COMPANY 全司删除客户 / R_NEW_DEVICE 新设备登录 / R_DEVICE_LOCK 锁定设备；存量含旧 R2/R3）")
+    userid: Mapped[str] = mapped_column(String(64), nullable=False, comment="成员 userid（全公司口径存哨兵 __company__）")
     level: Mapped[str] = mapped_column(String(16), nullable=False, default="mid", comment="预警级别（high/mid）")
     detail: Mapped[str] = mapped_column(Text, nullable=False, comment="预警明细 JSON（触发项列表）")
     # V1.05 处置四态（映射见 app/alert_disposition.py）：pending/claimed/done(=resolved)/ignored

@@ -4,7 +4,7 @@
 数据源口径：
 - 聚合（overview/trend/types）= 日汇总表 wecom_member_oper_log_daily（看板聚合
   唯一数据源，明细表仅补拉追溯用）；明细表查询（/detail）走 (oper_time) 索引分页
-- 预警（/alerts）= wecom_oper_log_alert，R3 全公司口径 userid 为哨兵 __company__
+- 预警（/alerts）= wecom_oper_log_alert，全公司口径 userid 为哨兵 __company__
   → 前端显示「全公司」，不 JOIN 成员快照
 - 成员姓名 = LEFT JOIN 独立快照表 wecom_member_oper_log_member（历史行保留，
   离职成员仍显示最后快照；无快照回退原 userid）
@@ -56,7 +56,7 @@ from app.sync.member_oper_log import (
 
 router = APIRouter(prefix="/api/v1/wecom/oper-log", tags=["oper-log"])
 
-# R3 全公司口径哨兵（与 app.sync.member_oper_log.ALERT_RULE_SENTINEL_USER 一致）
+# 全公司口径哨兵（与 app.sync.member_oper_log.ALERT_RULE_SENTINEL_USER 一致）
 SENTINEL_COMPANY = "__company__"
 
 # HO 归属哨兵（2026-12-04）：store_dept_id=0 表示「未匹配到门店」的成员（HO=Head Office）。
@@ -199,7 +199,7 @@ def oper_log_overview(
     p_start, p_end = _prev_window(start_d, end_d)
     prev_total, prev_members = _agg(p_start, p_end)
 
-    # 预警数/高风险数：预警表本身不挂 userid 行级（R3 哨兵 + R2 成员），统一按
+    # 预警数/高风险数：预警表本身不挂 userid 行级（全司哨兵 + 成员），统一按
     # 可见 userid 过滤后并入哨兵行；明细页口径一致
     alert_stmt = select(
         func.count().label("alert_cnt"),
@@ -213,7 +213,7 @@ def oper_log_overview(
         users = set(scope.wecom_userids) | {SENTINEL_COMPANY}
         alert_stmt = alert_stmt.where(WeComOperLogAlert.userid.in_(users))
     if store_users is not None:
-        # 门店/HO 筛选下 R3「全公司」哨兵不归属任何门店，自然排除
+        # 门店/HO 筛选下「全公司」哨兵不归属任何门店，自然排除
         alert_stmt = alert_stmt.where(WeComOperLogAlert.userid.in_(store_users))
     arow = db.execute(alert_stmt).one()
     alert_cnt = int(arow.alert_cnt or 0)
@@ -310,7 +310,7 @@ def oper_log_trend(
 
 @router.get(
     "/types",
-    summary="操作类型分布（GROUP BY oper_type：次数 + 涉及人数；枚举校准前显示「类型 N」）",
+    summary="操作类型分布（GROUP BY oper_type：次数 + 涉及人数；显示企微官方中文名）",
 )
 def oper_log_types(
     start: Optional[date] = Query(default=None, description="起始日期（含，默认近 7 天）"),
@@ -359,7 +359,7 @@ def oper_log_types(
 
 @router.get(
     "/alerts",
-    summary="预警列表分页（status/level/月份/门店筛选；R3 哨兵显示「全公司」）",
+    summary="预警列表分页（status/level/月份/门店筛选；全司哨兵显示「全公司」）",
 )
 def oper_log_alerts(
     start: Optional[date] = Query(default=None, description="起始日期（含，默认近 7 天）"),
@@ -397,7 +397,7 @@ def oper_log_alerts(
     if level:
         conds.append(WeComOperLogAlert.level == level)
     # 门店下钻（含 HO=0）：与 /detail 同口径 _store_filter_userids；域外门店 →
-    # 恒空响应（不报错，设计 §8.4 双保险）；R3「全公司」哨兵不归属门店自然排除
+    # 恒空响应（不报错，设计 §8.4 双保险）；「全公司」哨兵不归属门店自然排除
     store_users = _store_filter_userids(db, scope, store_dept_id)
     if store_users is not None and not store_users:
         return {"total": 0, "page": page, "page_size": page_size, "items": []}
@@ -412,7 +412,7 @@ def oper_log_alerts(
         select(func.count()).select_from(base.subquery())
     ).scalar() or 0
 
-    # 姓名解析：R2 成员 JOIN 快照；R3 哨兵 → 「全公司」
+    # 姓名解析：成员 JOIN 快照；全司哨兵 → 「全公司」
     rows = db.execute(
         base.order_by(WeComOperLogAlert.oper_date.desc(), WeComOperLogAlert.id.desc())
         .offset((page - 1) * page_size).limit(page_size)
