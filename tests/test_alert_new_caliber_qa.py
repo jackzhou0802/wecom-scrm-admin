@@ -229,9 +229,9 @@ def main():
 
         # A7 同统计日重复评估：去重，不新增
         created2 = evaluate_alerts(db, stat_date=DAY1)
-        cnt_after = qa_execute(
+        cnt_after = list(qa_execute(
             "SELECT COUNT(*) FROM wecom_alert_record", (),
-            db_url=os.environ["DATABASE_URL"], commit=False)[0][0]
+            db_url=os.environ["DATABASE_URL"], commit=False))[0][0]
         check("A7 同统计日重复评估：created=0 且记录数不变",
               created2 == 0 and int(cnt_after) == len(rows),
               f"created2={created2} 记录数 {cnt_after} vs {len(rows)}")
