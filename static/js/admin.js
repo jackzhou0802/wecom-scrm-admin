@@ -5168,7 +5168,7 @@ async function loadLossDetail(p){
     $("loss-next").disabled = lossPage >= lossTotalPages;
     var tb = $("tb-lossdetail");
     if(!(data.items || []).length){
-      tb.innerHTML = '<tr><td colspan="8"><div class="empty">暂无流失明细（解除事件流水口径：客户删除/拉黑跟进成员后解除关系，本地仅记录 11-25 起的解除事件）</div></td></tr>';
+      tb.innerHTML = '<tr><td colspan="8"><div class="empty">暂无流失明细（解除事件流水口径：客户删除/拉黑或内部交接解除关系，本地仅记录 11-25 起的解除事件）</div></td></tr>';
       return;
     }
     tb.innerHTML = data.items.map(function(r){
@@ -5178,7 +5178,7 @@ async function loadLossDetail(p){
         + "<td>" + esc(maskEuid(r.external_userid)) + "</td>"
         + "<td>" + esc(r.member_name || r.member_userid) + "</td>"
         + "<td>" + esc(r.store_name || "—") + "</td>"
-        + "<td><span class='tag danger'>" + esc(r.loss_type) + "</span></td>"
+        + "<td>" + (r.loss_type === "内部交接" ? "<span class='tag warning'>内部交接</span>" : "<span class='tag danger'>删除/拉黑</span>") + "</td>"
         + "<td>" + fmtTime(r.loss_date) + "</td>"
         + "<td>" + esc(r.follow_state || "—") + "</td>"
         + "<td>" + fmtTime(r.add_time) + "</td>"
