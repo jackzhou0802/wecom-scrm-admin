@@ -5,6 +5,7 @@
 
 | 日期 | main commit | release 目录 | 前端 v= | 验证 | 操作人 |
 |---|---|---|---|---|---|
+| 2026-12-04 | bcc3253（abc4960 feat/new-contact-local-caliber） | releases/20261204-1100 | 20261204b | healthz 200 / stats 六端点 401 / QA MySQL 10/10 PASS / stderr 无异常 / RUNNING=0 | 小周 |
 | 2026-12-04 | 41f33c3 | releases/20261204-0955 | 20261204a | healthz 200 / oper-log 六端点 401 / stderr 无异常 / RUNNING=0 | 小周 |
 | 2026-12-03 | （本地分支发布，未经 GitHub main） | releases/20261203-1710 | 20261203n | healthz 200 | 前会话 |
 
