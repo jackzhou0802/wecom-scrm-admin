@@ -5084,14 +5084,14 @@ async function loadStoreLoss(){
     }
     if(note){
       note.textContent = ready
-        ? "今日 / 昨日新增与流失、流失环比（今日 vs 昨日）、累计流失；仅统计可见门店"
-        : "今日数据企业微信次日更新（约 05:00 入库），下方环比为「昨日 vs 前日」；仅统计可见门店";
+        ? "今日 / 昨日新增与流失、流失环比（今日 vs 昨日）、累计流失；新增为本地实时口径，流失为官方口径次日出数；仅统计可见门店"
+        : "今日流失企业微信次日更新（约 05:00 入库），下方环比为「昨日 vs 前日」；新增为本地实时口径全天可见；仅统计可见门店";
     }
     tb.innerHTML = data.items.map(function(s){
       return "<tr>"
         + "<td><div class='cell-main'>" + esc(s.store_name || ("部门 #" + s.store_dept_id)) + "</div></td>"
         + "<td class='num'>" + (ready ? s.today_loss : pend) + "</td>"
-        + "<td class='num'>" + (ready ? s.today_new : pend) + "</td>"
+        + "<td class='num'>" + (s.today_new || 0) + "</td>"   /* 新增=本地实时口径，无需等官方出数 */
         + "<td class='num'>" + (s.yesterday_loss || 0) + "</td>"
         + "<td class='num'>" + (s.yesterday_new || 0) + "</td>"
         + "<td class='num'>" + (ready ? momBadge(s.mom_loss, false, "昨日")
@@ -8919,8 +8919,6 @@ var METRIC_DOCS = {
     d: "可见成员的有效跟进关系中，按客户去重的客户数。同一客户只算 1 个。",
     s: "本地跟进关系表实时计算，随同步刷新（非快照）。" + METRIC_SRC_SCOPE },
   "kpi:跟进关系数": { t: "跟进关系数",
-    o: "new_contact_cnt 新增客户数：成员新添加的客户数量。",
-    u: DOC_BEHAVIOR,
     d: "可见成员的有效跟进关系条数 = 客户 × 跟进成员，同一客户被多人添加计多条（关系链口径，与企业微信统计一致）。",
     s: "本地跟进关系表实时计算，随同步刷新（非快照）。" + METRIC_SRC_SCOPE },
   "kpi:今日新增": { t: "今日新增",
@@ -9047,8 +9045,8 @@ var METRIC_DOCS = {
     d: "本地落库以来全部日期的删除 / 拉黑次数合计，不设日期边界。",
     s: METRIC_SRC_STAT + METRIC_SRC_SCOPE },
   "新增环比": { t: "新增环比",
-    d: METRIC_MOM,
-    s: METRIC_SRC_STAT,
+    d: "新增客户数的环比。" + METRIC_MOM,
+    s: "新增为本地跟进关系表实时聚合（2026-12-04 起本地口径），环比随之计算。",
     w: "本期 = 当前统计窗口，上期 = 紧邻的上一等长窗口。" },
   "流失环比": { t: "流失环比",
     d: "窗口流失的环比。" + METRIC_MOM,
@@ -9123,9 +9121,9 @@ var METRIC_DOCS = {
   "今日新增": { t: "今日新增",
     o: "new_contact_cnt：新增客户数，成员新添加的客户数量。",
     u: DOC_BEHAVIOR,
-    d: "当日企业微信「新增客户数」合计，按门店归属聚合（关系链口径）。",
-    s: METRIC_SRC_STAT + METRIC_SRC_SCOPE,
-    n: "企业微信次日出数，今日列在数据未出时显示「待更新」；当日可比口径请看「昨日流失 vs 前日」。" },
+    d: "当日新增客户数合计，按门店归属聚合（本地跟进关系表，关系链口径）：仅统计主动添加（add_way∈1..16），离职/在职交接与管理员分配（add_way=201/202）不计入。",
+    s: "本地跟进关系表实时聚合（官方 92132 口径混入继承/分配无法剔除，2026-12-04 起改用本地口径），随客户增量同步刷新，无需等待官方出数。" + METRIC_SRC_SCOPE,
+    n: "新增为本地实时口径，全天可见；同表的「今日流失」仍为企业微信口径、次日出数，未出数时显示「待更新」。" },
   "昨日新增": { t: "昨日新增",
     o: "new_contact_cnt：新增客户数，成员新添加的客户数量。",
     u: DOC_BEHAVIOR,
