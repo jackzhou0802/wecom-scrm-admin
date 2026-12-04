@@ -52,6 +52,83 @@ router = APIRouter(prefix="/api/v1/wecom/oper-log", tags=["oper-log"])
 # R3 全公司口径哨兵（与 app.sync.member_oper_log.ALERT_RULE_SENTINEL_USER 一致）
 SENTINEL_COMPANY = "__company__"
 
+# HO 归属哨兵（2026-12-04）：store_dept_id=0 表示「未匹配到门店」的成员（HO=Head Office）。
+# 真实门店为本地部门 id（>0）；门店下拉由 /store-options 返回 HO 选项。
+STORE_HO_DEPT_ID = 0
+STORE_HO_NAME = "HO"
+
+
+def _store_filter_userids(
+    db: Session, scope: VisibleScope, store_dept_id: Optional[int]
+) -> Optional[set]:
+    """门店筛选 → 成员 userid 集合（与 stats 门店下钻同口径）。
+
+    返回 None=不限门店；set()=无匹配成员（调用方直接空响应/恒空条件）。
+    - store_dept_id=0 → HO：未匹配任何门店（部门树上溯 is_store=1 无命中）的成员
+    - store_dept_id>0 → 该门店成员；域外门店（_group_store_guard 哨兵 -1）→ set()
+    - 行级可见域不在此收敛：调用方原有 scope 过滤继续生效（二者取交集）
+    helpers 延迟导入防 routers 循环依赖（同 /detail 既有模式）。
+    """
+    if store_dept_id is None:
+        return None
+    from app.routers.stats import _group_store_guard, _member_store_ids_cached
+
+    m2stores = _member_store_ids_cached(db)
+    if store_dept_id == STORE_HO_DEPT_ID:
+        matched_ids = {mid for mid, sids in m2stores.items() if sids}
+        all_ids = set(db.execute(select(WeComMember.id)).scalars())
+        target_ids = all_ids - matched_ids
+    else:
+        effective = _group_store_guard(db, scope, store_dept_id)
+        if effective == -1:
+            return set()
+        target_ids = {mid for mid, sids in m2stores.items() if effective in sids}
+    if not target_ids:
+        return set()
+    return set(
+        db.execute(
+            select(WeComMember.wecom_userid).where(WeComMember.id.in_(target_ids))
+        ).scalars()
+    )
+
+
+def _page_store_names(db: Session, userids) -> dict:
+    """当页 userid → 门店名展示（多门店「、」连接；未匹配门店 → HO）。
+
+    供 /alerts、/detail 响应补充 store_name 列；哨兵 __company__ 由调用方处理
+    （全公司口径，不 JOIN 门店）。有门店但名称缺失（门店部门被删等）→ ""，不误标 HO。
+    """
+    from app.routers.stats import _member_store_ids_cached, _store_names
+
+    userids = set(userids or [])
+    if not userids:
+        return {}
+    m2stores = _member_store_ids_cached(db)
+    id2uid = dict(
+        db.execute(
+            select(WeComMember.id, WeComMember.wecom_userid).where(
+                WeComMember.wecom_userid.in_(userids)
+            )
+        ).all()
+    )
+    uid2stores = {
+        id2uid[mid]: sids for mid, sids in m2stores.items() if mid in id2uid
+    }
+    name_map = _store_names(
+        db, {sid for sids in uid2stores.values() for sid in sids}
+    )
+    out = {}
+    for uid in userids:
+        sids = uid2stores.get(uid) or set()
+        names = [name_map[sid] for sid in sorted(sids) if sid in name_map]
+        if sids and names:
+            out[uid] = "、".join(names)
+        elif sids:
+            out[uid] = ""
+        else:
+            out[uid] = STORE_HO_NAME
+    return out
+
 
 def _scoped_user_filter(stmt, scope: VisibleScope, user_col):
     """行级过滤：非 ALL 档按可见成员 userid 收敛（与 stats 口径一致的 userid 版）。"""
@@ -77,10 +154,17 @@ def _prev_window(start: date, end: date):
 def oper_log_overview(
     start: Optional[date] = Query(default=None, description="起始日期（含，默认近 7 天）"),
     end: Optional[date] = Query(default=None, description="截止日期（含，默认昨日）"),
+    store_dept_id: Optional[int] = Query(
+        default=None,
+        ge=0,
+        description="门店下钻（本地部门 id；0=HO 未匹配门店成员；缺省=不限）",
+    ),
     login: LoginUser = Depends(require_perm(PERM_OPERLOG_READ)),
     db: Session = Depends(get_db),
 ):
     scope = get_visible_scope(login, db)
+    # 门店筛选（含 HO）：聚合与预警共用同一成员集合；set() → in_([]) 恒空
+    store_users = _store_filter_userids(db, scope, store_dept_id)
     today = date.today()
     end_d = end or (today - timedelta(days=1))   # T-1 口径：昨日为最新统计日
     start_d = start or (end_d - timedelta(days=6))
@@ -88,25 +172,21 @@ def oper_log_overview(
         start_d = end_d
 
     def _agg(s: date, e: date):
-        total = db.execute(
-            _scoped_user_filter(
-                select(func.coalesce(func.sum(WeComMemberOperLogDaily.cnt), 0)).where(
-                    WeComMemberOperLogDaily.oper_date >= s,
-                    WeComMemberOperLogDaily.oper_date <= e,
-                ),
-                scope, WeComMemberOperLogDaily.userid,
+        stmt = (
+            select(
+                func.coalesce(func.sum(WeComMemberOperLogDaily.cnt), 0),
+                func.count(func.distinct(WeComMemberOperLogDaily.userid)),
+            ).where(
+                WeComMemberOperLogDaily.oper_date >= s,
+                WeComMemberOperLogDaily.oper_date <= e,
             )
-        ).scalar() or 0
-        members = db.execute(
-            _scoped_user_filter(
-                select(func.count(func.distinct(WeComMemberOperLogDaily.userid))).where(
-                    WeComMemberOperLogDaily.oper_date >= s,
-                    WeComMemberOperLogDaily.oper_date <= e,
-                ),
-                scope, WeComMemberOperLogDaily.userid,
-            )
-        ).scalar() or 0
-        return int(total), int(members)
+        )
+        if not scope.unrestricted:
+            stmt = stmt.where(WeComMemberOperLogDaily.userid.in_(scope.wecom_userids))
+        if store_users is not None:
+            stmt = stmt.where(WeComMemberOperLogDaily.userid.in_(store_users))
+        row = db.execute(stmt).one()
+        return int(row[0] or 0), int(row[1] or 0)
 
     total, member_cnt = _agg(start_d, end_d)
     p_start, p_end = _prev_window(start_d, end_d)
@@ -125,6 +205,9 @@ def oper_log_overview(
     if not scope.unrestricted:
         users = set(scope.wecom_userids) | {SENTINEL_COMPANY}
         alert_stmt = alert_stmt.where(WeComOperLogAlert.userid.in_(users))
+    if store_users is not None:
+        # 门店/HO 筛选下 R3「全公司」哨兵不归属任何门店，自然排除
+        alert_stmt = alert_stmt.where(WeComOperLogAlert.userid.in_(store_users))
     arow = db.execute(alert_stmt).one()
     alert_cnt = int(arow.alert_cnt or 0)
     high_cnt = int(arow.high_cnt or 0)
@@ -155,27 +238,35 @@ def oper_log_overview(
 def oper_log_trend(
     start: Optional[date] = Query(default=None, description="起始日期（含，默认近 7 天）"),
     end: Optional[date] = Query(default=None, description="截止日期（含，默认昨日）"),
+    store_dept_id: Optional[int] = Query(
+        default=None,
+        ge=0,
+        description="门店下钻（本地部门 id；0=HO 未匹配门店成员；缺省=不限）",
+    ),
     login: LoginUser = Depends(require_perm(PERM_OPERLOG_READ)),
     db: Session = Depends(get_db),
 ):
     scope = get_visible_scope(login, db)
+    store_users = _store_filter_userids(db, scope, store_dept_id)
     end_d = end or (date.today() - timedelta(days=1))
     start_d = start or (end_d - timedelta(days=6))
     if start_d > end_d:
         start_d = end_d
 
+    cnt_stmt = select(
+        WeComMemberOperLogDaily.oper_date,
+        func.sum(WeComMemberOperLogDaily.cnt).label("all_cnt"),
+        func.count(func.distinct(WeComMemberOperLogDaily.userid)).label("member_cnt"),
+    ).where(
+        WeComMemberOperLogDaily.oper_date >= start_d,
+        WeComMemberOperLogDaily.oper_date <= end_d,
+    )
+    if not scope.unrestricted:
+        cnt_stmt = cnt_stmt.where(WeComMemberOperLogDaily.userid.in_(scope.wecom_userids))
+    if store_users is not None:
+        cnt_stmt = cnt_stmt.where(WeComMemberOperLogDaily.userid.in_(store_users))
     cnt_rows = db.execute(
-        _scoped_user_filter(
-            select(
-                WeComMemberOperLogDaily.oper_date,
-                func.sum(WeComMemberOperLogDaily.cnt).label("all_cnt"),
-                func.count(func.distinct(WeComMemberOperLogDaily.userid)).label("member_cnt"),
-            ).where(
-                WeComMemberOperLogDaily.oper_date >= start_d,
-                WeComMemberOperLogDaily.oper_date <= end_d,
-            ).group_by(WeComMemberOperLogDaily.oper_date),
-            scope, WeComMemberOperLogDaily.userid,
-        )
+        cnt_stmt.group_by(WeComMemberOperLogDaily.oper_date)
     ).all()
     cnt_map = {r.oper_date: (int(r.all_cnt or 0), int(r.member_cnt or 0)) for r in cnt_rows}
 
@@ -184,13 +275,16 @@ def oper_log_trend(
         func.count().label("risk_cnt"),
     ).where(
         WeComOperLogAlert.oper_date >= start_d, WeComOperLogAlert.oper_date <= end_d
-    ).group_by(WeComOperLogAlert.oper_date)
+    )
     if not scope.unrestricted:
         alert_stmt = alert_stmt.where(
             WeComOperLogAlert.userid.in_(set(scope.wecom_userids) | {SENTINEL_COMPANY})
         )
+    if store_users is not None:
+        alert_stmt = alert_stmt.where(WeComOperLogAlert.userid.in_(store_users))
     risk_map = {
-        r.oper_date: int(r.risk_cnt or 0) for r in db.execute(alert_stmt).all()
+        r.oper_date: int(r.risk_cnt or 0)
+        for r in db.execute(alert_stmt.group_by(WeComOperLogAlert.oper_date)).all()
     }
 
     items = []
@@ -214,27 +308,35 @@ def oper_log_trend(
 def oper_log_types(
     start: Optional[date] = Query(default=None, description="起始日期（含，默认近 7 天）"),
     end: Optional[date] = Query(default=None, description="截止日期（含，默认昨日）"),
+    store_dept_id: Optional[int] = Query(
+        default=None,
+        ge=0,
+        description="门店下钻（本地部门 id；0=HO 未匹配门店成员；缺省=不限）",
+    ),
     login: LoginUser = Depends(require_perm(PERM_OPERLOG_READ)),
     db: Session = Depends(get_db),
 ):
     scope = get_visible_scope(login, db)
+    store_users = _store_filter_userids(db, scope, store_dept_id)
     end_d = end or (date.today() - timedelta(days=1))
     start_d = start or (end_d - timedelta(days=6))
     if start_d > end_d:
         start_d = end_d
+    stmt = select(
+        WeComMemberOperLogDaily.oper_type,
+        func.sum(WeComMemberOperLogDaily.cnt).label("cnt"),
+        func.count(func.distinct(WeComMemberOperLogDaily.userid)).label("user_cnt"),
+    ).where(
+        WeComMemberOperLogDaily.oper_date >= start_d,
+        WeComMemberOperLogDaily.oper_date <= end_d,
+    )
+    if not scope.unrestricted:
+        stmt = stmt.where(WeComMemberOperLogDaily.userid.in_(scope.wecom_userids))
+    if store_users is not None:
+        stmt = stmt.where(WeComMemberOperLogDaily.userid.in_(store_users))
     rows = db.execute(
-        _scoped_user_filter(
-            select(
-                WeComMemberOperLogDaily.oper_type,
-                func.sum(WeComMemberOperLogDaily.cnt).label("cnt"),
-                func.count(func.distinct(WeComMemberOperLogDaily.userid)).label("user_cnt"),
-            ).where(
-                WeComMemberOperLogDaily.oper_date >= start_d,
-                WeComMemberOperLogDaily.oper_date <= end_d,
-            ).group_by(WeComMemberOperLogDaily.oper_type)
-            .order_by(func.sum(WeComMemberOperLogDaily.cnt).desc()),
-            scope, WeComMemberOperLogDaily.userid,
-        )
+        stmt.group_by(WeComMemberOperLogDaily.oper_type)
+        .order_by(func.sum(WeComMemberOperLogDaily.cnt).desc())
     ).all()
     total = sum(int(r.cnt or 0) for r in rows)
     return {
@@ -258,7 +360,7 @@ def oper_log_alerts(
     month: Optional[str] = Query(default=None, pattern="^\\d{4}-\\d{2}$", description="月份筛选（YYYY-MM，覆盖 start/end）"),
     status: Optional[str] = Query(default=None, pattern="^(pending|claimed|done|ignored)?$", description="处理状态（pending/claimed/done/ignored，空=全部；V1.05 四态）"),
     level: Optional[str] = Query(default=None, pattern="^(high|mid)?$", description="预警级别（空串=全部）"),
-    store_dept_id: Optional[int] = Query(default=None, description="门店下钻（本地部门 id，按成员归属门店过滤；域外返回空数据）"),
+    store_dept_id: Optional[int] = Query(default=None, ge=0, description="门店下钻（本地部门 id，按成员归属门店过滤；0=HO 未匹配门店；域外返回空数据）"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
     login: LoginUser = Depends(require_perm(PERM_OPERLOG_READ)),
@@ -287,25 +389,13 @@ def oper_log_alerts(
         conds.append(WeComOperLogAlert.status == status)
     if level:
         conds.append(WeComOperLogAlert.level == level)
-    # 门店下钻（与 /detail 同口径）：成员归属门店过滤——_member_store_ids_cached
-    # 部门树上溯 is_store=1；门店 ∩ 可见域守卫（_group_store_guard）域外 → 哨兵 -1 → 恒空
-    if store_dept_id is not None:
-        from app.routers.stats import _group_store_guard, _member_store_ids_cached
-
-        effective_store = _group_store_guard(db, scope, store_dept_id)
-        if effective_store == -1:
-            return {"total": 0, "page": page, "page_size": page_size, "items": []}
-        m2stores = _member_store_ids_cached(db)
-        mids = [mid for mid, store_ids in m2stores.items() if effective_store in store_ids]
-        store_userids = set(
-            db.execute(
-                select(WeComMember.wecom_userid).where(WeComMember.id.in_(mids))
-            ).scalars()
-        ) if mids else set()
-        if not store_userids:
-            return {"total": 0, "page": page, "page_size": page_size, "items": []}
-        # 门店下钻只含该门店成员（R3「全公司」哨兵记录不归属任何门店，门店筛选时排除）
-        conds.append(WeComOperLogAlert.userid.in_(store_userids))
+    # 门店下钻（含 HO=0）：与 /detail 同口径 _store_filter_userids；域外门店 →
+    # 恒空响应（不报错，设计 §8.4 双保险）；R3「全公司」哨兵不归属门店自然排除
+    store_users = _store_filter_userids(db, scope, store_dept_id)
+    if store_users is not None and not store_users:
+        return {"total": 0, "page": page, "page_size": page_size, "items": []}
+    if store_users is not None:
+        conds.append(WeComOperLogAlert.userid.in_(store_users))
     base = select(WeComOperLogAlert).where(*conds)
     if not scope.unrestricted:
         base = base.where(
@@ -331,6 +421,8 @@ def oper_log_alerts(
                 )
             ).scalars().all()
         }
+    # 当页门店名（含 HO 归属）：哨兵 → ""
+    store_name_map = _page_store_names(db, userids)
 
     items = []
     for a in rows:
@@ -343,6 +435,7 @@ def oper_log_alerts(
             "userid": a.userid,
             "member_name": "全公司" if is_company else (info[0] or ""),
             "dept_names": "" if is_company else info[1],
+            "store_name": "" if is_company else store_name_map.get(a.userid, ""),
             "level": a.level,
             "detail": a.detail,
             "status": a.status,
@@ -364,7 +457,8 @@ def oper_log_detail(
     userid: Optional[str] = Query(default=None, max_length=64, description="成员 userid"),
     keyword: Optional[str] = Query(default=None, max_length=64, description="成员姓名关键字（快照 LIKE）"),
     store_dept_id: Optional[int] = Query(
-        default=None, description="门店下钻（本地部门 id，按成员归属门店过滤；域外返回空数据）"
+        default=None, ge=0,
+        description="门店下钻（本地部门 id，按成员归属门店过滤；0=HO 未匹配门店；域外返回空数据）"
     ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=100),
@@ -392,27 +486,15 @@ def oper_log_detail(
                 WeComMemberOperLogMember.name.like(like)
             )
         ))
-    # 门店下钻（2026-11-30）：成员归属门店过滤——与流失明细/客户群「所属门店」
-    # 同一解析口径（_member_store_ids_cached 部门树上溯 is_store=1，TTL 缓存）；
+    # 门店下钻（含 HO=0，2026-12-04）：与 /alerts 同口径 _store_filter_userids——
+    # 成员归属门店解析（_member_store_ids_cached 部门树上溯 is_store=1，TTL 缓存）；
     # 门店 ∩ 可见域守卫（_group_store_guard）：域外门店 id → 哨兵 -1 → 恒空
     # 响应（不报错，设计 §8.4 双保险）。helpers 延迟导入防 routers 循环依赖。
-    effective_store = None
-    if store_dept_id is not None:
-        from app.routers.stats import _group_store_guard, _member_store_ids_cached
-
-        effective_store = _group_store_guard(db, scope, store_dept_id)
-        if effective_store == -1:
-            return {"total": 0, "page": page, "page_size": page_size, "items": []}
-        m2stores = _member_store_ids_cached(db)
-        mids = [mid for mid, store_ids in m2stores.items() if effective_store in store_ids]
-        store_userids = set(
-            db.execute(
-                select(WeComMember.wecom_userid).where(WeComMember.id.in_(mids))
-            ).scalars()
-        ) if mids else set()
-        if not store_userids:
-            return {"total": 0, "page": page, "page_size": page_size, "items": []}
-        conds.append(WeComMemberOperLog.userid.in_(store_userids))
+    store_users = _store_filter_userids(db, scope, store_dept_id)
+    if store_users is not None and not store_users:
+        return {"total": 0, "page": page, "page_size": page_size, "items": []}
+    if store_users is not None:
+        conds.append(WeComMemberOperLog.userid.in_(store_users))
     base = select(
         WeComMemberOperLog,
         WeComMemberOperLogMember.name,
@@ -433,29 +515,10 @@ def oper_log_detail(
         .offset((page - 1) * page_size).limit(page_size)
     ).all()
 
-    # 门店分类列（当页 userids 批量解析，两次小查询）：userid → 归属门店名
-    # （store_name 优先回退部门名）；同成员多门店「、」连接；无归属 → ""
-    store_names_by_userid: dict = {}
+    # 门店分类列（当页 userids 批量解析，共用 _page_store_names）：未匹配门店 → HO；
+    # 有门店但名称缺失 → ""；同成员多门店「、」连接
     page_userids = {r[0].userid for r in rows}
-    if page_userids:
-        from app.routers.stats import _member_store_ids_cached, _store_names
-
-        m2stores = _member_store_ids_cached(db)
-        id2uid = dict(db.execute(
-            select(WeComMember.id, WeComMember.wecom_userid).where(
-                WeComMember.wecom_userid.in_(page_userids)
-            )
-        ).all()) if m2stores else {}
-        uid2stores = {
-            id2uid[mid]: store_ids for mid, store_ids in m2stores.items() if mid in id2uid
-        }
-        all_store_ids = {sid for sids in uid2stores.values() for sid in sids}
-        name_map = _store_names(db, all_store_ids)
-        for uid in page_userids:
-            sids = uid2stores.get(uid) or set()
-            store_names_by_userid[uid] = "、".join(
-                name_map[sid] for sid in sorted(sids) if sid in name_map
-            )
+    store_names_by_userid = _page_store_names(db, page_userids)
 
     items = [
         {
@@ -484,7 +547,9 @@ def oper_log_store_options(
 ):
     """门店下拉数据源（操作日志域专用，不复用 groups/store-options——
     那里守卫按群/统计权限点，操作日志角色未必具备）。scope 感知：
-    ALL 档返回全部 is_store=1 门店；其余档仅可见部门内的门店。"""
+    ALL 档返回全部 is_store=1 门店；其余档仅可见部门内的门店。
+    2026-12-04：首项固定返回 HO（dept_id=0）——未匹配任何门店的成员归入 HO，
+    与 /overview /trend /types /alerts /detail 的 store_dept_id=0 口径一致。"""
     from app.routers.stats import _visible_store_ids
 
     scope = get_visible_scope(login, db)
@@ -494,7 +559,7 @@ def oper_log_store_options(
         WeComDepartment.order_no, WeComDepartment.wecom_dept_id
     )
     visible = _visible_store_ids(db, scope)
-    items = []
+    items = [{"dept_id": STORE_HO_DEPT_ID, "name": STORE_HO_NAME}]
     for dept_id, store_name, name in db.execute(stmt).all():
         if visible is not None and dept_id not in visible:
             continue
