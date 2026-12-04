@@ -43,8 +43,15 @@ from app.rbac import (
     require_perm,
 )
 from app.sync.member_oper_log import (
-    ALERT_MEMBER_DAILY_DEFAULT,
-    ALERT_TYPE_DAILY_DEFAULT,
+    ALERT_DEL_COMPANY_DAILY_DEFAULT,
+    ALERT_DEL_MEMBER_DAILY_DEFAULT,
+    ALERT_DEVICE_LOCK_USERS_DEFAULT,
+    ALERT_NEW_DEVICE_DAILY_DEFAULT,
+    RULE_DEL_COMPANY,
+    RULE_DEL_MEMBER,
+    RULE_DEVICE_LOCK,
+    RULE_KEYS,
+    RULE_NEW_DEVICE,
 )
 
 router = APIRouter(prefix="/api/v1/wecom/oper-log", tags=["oper-log"])
@@ -611,36 +618,77 @@ def _alert_threshold(env_key: str, default: int) -> int:
 
 @router.get(
     "/alert-rules",
-    summary="操作预警规则只读展示（R2/R3 当前生效阈值，来自 env）",
+    summary="操作预警规则只读展示（契约 4 条操作域规则当前生效阈值，来自 env）",
 )
 def oper_log_alert_rules(
     login: LoginUser = Depends(require_perm(PERM_ALERTCENTER_READ)),
 ):
+    """契约第一节 4 条操作域规则（docs/ALERT_BOARD_CONTRACT.md）。
+
+    旧 R2（单成员单日同类型）/ R3（单类型全司单日总量）已按契约**整体取消**，
+    不再展示；oper_type=1（添加客户）与低频类型一律不预警。阈值语义一律
+    「> 阈值」（即 >= 阈值+1），由 env 覆盖后重启生效。
+    """
+    rules = [
+        {
+            "rule_code": RULE_DEL_MEMBER,
+            "rule_key": RULE_KEYS[RULE_DEL_MEMBER],
+            "name": "员工主动删除客户 · 单员工",
+            "dimension": "member",
+            "level": "high",
+            "compare": ">",
+            "threshold": _alert_threshold(
+                "SCRM_OPERLOG_ALERT_DEL_MEMBER_DAILY", ALERT_DEL_MEMBER_DAILY_DEFAULT
+            ),
+            "env_key": "SCRM_OPERLOG_ALERT_DEL_MEMBER_DAILY",
+            "caliber": "操作日志 type=2 数 − 交接数（剔除离职继承/管理员分配）",
+            "enabled": True,
+        },
+        {
+            "rule_code": RULE_DEL_COMPANY,
+            "rule_key": RULE_KEYS[RULE_DEL_COMPANY],
+            "name": "员工主动删除客户 · 全司",
+            "dimension": "company",
+            "level": "high",
+            "compare": ">",
+            "threshold": _alert_threshold(
+                "SCRM_OPERLOG_ALERT_DEL_COMPANY_DAILY", ALERT_DEL_COMPANY_DAILY_DEFAULT
+            ),
+            "env_key": "SCRM_OPERLOG_ALERT_DEL_COMPANY_DAILY",
+            "caliber": "全司 type=2 汇总 − 交接数（剔除离职继承/管理员分配）",
+            "enabled": True,
+        },
+        {
+            "rule_code": RULE_NEW_DEVICE,
+            "rule_key": RULE_KEYS[RULE_NEW_DEVICE],
+            "name": "新设备登录 · 单员工",
+            "dimension": "member",
+            "level": "low",
+            "compare": ">",
+            "threshold": _alert_threshold(
+                "SCRM_OPERLOG_ALERT_NEW_DEVICE_DAILY", ALERT_NEW_DEVICE_DAILY_DEFAULT
+            ),
+            "env_key": "SCRM_OPERLOG_ALERT_NEW_DEVICE_DAILY",
+            "caliber": "操作日志 type=4（新设备登录）次数",
+            "enabled": True,
+        },
+        {
+            "rule_code": RULE_DEVICE_LOCK,
+            "rule_key": RULE_KEYS[RULE_DEVICE_LOCK],
+            "name": "锁定设备 · 全司",
+            "dimension": "company",
+            "level": "low",
+            "compare": ">",
+            "threshold": _alert_threshold(
+                "SCRM_OPERLOG_ALERT_DEVICE_LOCK_USERS", ALERT_DEVICE_LOCK_USERS_DEFAULT
+            ),
+            "env_key": "SCRM_OPERLOG_ALERT_DEVICE_LOCK_USERS",
+            "caliber": "操作日志 type=21 的**去重成员数**（非操作次数）",
+            "enabled": True,
+        },
+    ]
     return {
-        "rules": [
-            {
-                "rule_code": "R2",
-                "name": "单成员单日同一类型操作超阈值",
-                "level": "high",
-                "compare": ">=",
-                "threshold": _alert_threshold(
-                    "SCRM_OPERLOG_ALERT_MEMBER_DAILY", ALERT_MEMBER_DAILY_DEFAULT
-                ),
-                "env_key": "SCRM_OPERLOG_ALERT_MEMBER_DAILY",
-                "enabled": True,
-            },
-            {
-                "rule_code": "R3",
-                "name": "单类型全公司单日总量超阈值",
-                "level": "mid",
-                "compare": ">",
-                "threshold": _alert_threshold(
-                    "SCRM_OPERLOG_ALERT_TYPE_DAILY", ALERT_TYPE_DAILY_DEFAULT
-                ),
-                "env_key": "SCRM_OPERLOG_ALERT_TYPE_DAILY",
-                "enabled": True,
-            },
-        ],
+        "rules": rules,
         "adjust_hint": "阈值经环境变量调整：修改 conf/.env 中对应键后重启服务生效（本页为只读展示）",
     }
 

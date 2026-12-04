@@ -67,8 +67,9 @@
   直接复用 `app/routers/stats.py` 的 `_is_handover` 逻辑（常量来自 `app/calibers.py`
   的 `ADD_WAY_TRANSFER`）。
 - **兜底路径（loss_event 无数据时）**：当日全司 `add_way∈{201,202}` 接手量
-  ≥ 删除量 × 0.8 → 标记 `suspect_transfer=true`（疑似交接批量转移），命中值按 0 计
-  但**记录仍落库**，detail 里注明。
+  ≥ 删除量 × 0.8（`SCRM_OPERLOG_SUSPECT_TRANSFER_RATIO`，默认 0.8）→ 标记
+  `suspect_transfer=true`，命中值按 0 计，**不落预警记录**，仅 `logger.info` +
+  评估 note 里带「疑似交接×N」。
 - 交接数、真实删除数都要写进 `detail` JSON，前端展示
   「操作日志 N − 交接 M = 真实 K」。
 
@@ -100,7 +101,7 @@
 
 | 规则 | 参数 | 旧值 | 新值 |
 |---|---|---|---|
-| 6 送达率 | `SCRM_MOMENT_ALERT_DELIVER_RATE` | 70 | **80** |
+| 6 送达率 | `SCRM_MOMENT_ALERT_PUBLISH_RATE`（**沿用现有 env 名**，避免破坏线上已设配置） | 70 | **80** |
 | 7 骤降 | `SCRM_MOMENT_ALERT_REACH_DROP_RATIO` | 40 | 40（不变） |
 | 7 骤降 | 新增前提 | 无 | **corp_cnt > 0** |
 | 8 大增 | ratio / baseline | 400 / 1000 | 不变 |

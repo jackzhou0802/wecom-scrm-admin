@@ -3126,3 +3126,99 @@ class MomentStoreDailySyncResponse(BaseModel):
     rows: int = Field(default=0, description="落库行数（落库行数佐证）")
     alerts_created: int = Field(default=0, description="评估新增预警数")
     message: str = ""
+
+
+# ---------------------------------------------------------------------------
+# 预警看板（feat/alert-board-v2，Agent B；契约 docs/ALERT_BOARD_CONTRACT.md §3）
+# ---------------------------------------------------------------------------
+from typing import Any as _Any  # noqa: E402  文件末尾追加，避免改动既有 import 行
+
+
+class AlertBoardDrill(BaseModel):
+    """卡片下钻目标（modal=弹层明细；否则前端按 page+params 跳转既有页）。"""
+
+    modal: bool = True
+    page: str = Field(description="operlog / stats / moments / lossdetail")
+    params: Dict[str, _Any] = Field(
+        default_factory=dict, description="前端拼成 query string 的参数"
+    )
+
+
+class AlertBoardCard(BaseModel):
+    """卡片墙单卡（字段名严格对齐契约 §3.1）。"""
+
+    rule_key: str
+    rule_name: str
+    domain: str = Field(description="customer / operation / moment")
+    domain_label: str
+    dimension: str = Field(description="member / company / store")
+    dimension_label: str
+    threshold: int
+    compare: str
+    threshold_text: str
+    level: str = Field(description="high / mid / low")
+    level_label: str
+    pending_count: int = 0
+    claimed_count: int = 0
+    today_new: int = 0
+    latest_hit_date: Optional[date] = None
+    max_hit_value: Optional[int] = None
+    description: str = ""
+    drill: AlertBoardDrill
+
+
+class AlertBoardSummary(BaseModel):
+    """卡片墙顶部汇总（只统计未处置）。"""
+
+    total_pending: int = 0
+    high: int = 0
+    mid: int = 0
+    low: int = 0
+    today_new: int = 0
+    latest_hit_date: Optional[date] = None
+
+
+class AlertBoardCardsResponse(BaseModel):
+    summary: AlertBoardSummary
+    cards: List[AlertBoardCard]
+
+
+class AlertBoardRecordItem(BaseModel):
+    """弹层明细行（三表归一化；status 一律输出统一态）。"""
+
+    id: int
+    source: str = Field(description="w8 / alertcenter / moment")
+    rule_key: str
+    rule_name: str
+    level: str
+    hit_date: Optional[date] = None
+    dimension_key: str = ""
+    dimension_name: str = ""
+    store_name: str = ""
+    hit_value: int = 0
+    threshold: int = 0
+    detail: Dict[str, _Any] = Field(default_factory=dict)
+    detail_text: str = ""
+    status: str = Field(description="pending / claimed / resolved / ignored")
+    handled_by: Optional[str] = None
+    handled_at: Optional[datetime] = None
+    handle_note: Optional[str] = None
+
+
+class AlertBoardRecordsResponse(BaseModel):
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+    items: List[AlertBoardRecordItem] = Field(default_factory=list)
+
+
+class AlertBoardOperTypeItem(BaseModel):
+    """操作类型码项（前端缓存中文名，禁止再出现「类型 N」）。"""
+
+    code: int
+    name: str
+    alerted: bool = Field(default=False, description="该类型是否会触发预警")
+
+
+class AlertBoardOperTypesResponse(BaseModel):
+    items: List[AlertBoardOperTypeItem] = Field(default_factory=list)

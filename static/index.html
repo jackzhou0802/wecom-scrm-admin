@@ -992,6 +992,49 @@
         </div>
       </section>
 
+      <!-- ==================== ⓪d2 数据统计 → 预警看板（feat/alert-board-v2，9 类预警统一视图） ==================== -->
+      <section class="page" id="page-alertboard">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">预警看板<small>9 类预警统一视图 · 点击卡片查看明细 · 处置后不再计数</small></div>
+            <div class="card-actions">
+              <button class="btn" id="ab-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn" id="ab-history" title="默认只统计近 30 天；开启后含操作预警历史积压">含历史积压</button>
+            </div>
+          </div>
+          <div id="ab-summary"></div>
+          <div id="ab-cards"><div class="ab-empty">加载中…</div></div>
+        </div>
+
+        <!-- 弹层明细：点击卡片打开；ESC / 点击遮罩关闭 -->
+        <div class="ab-modal" id="ab-modal" hidden>
+          <div class="modal ab-dialog" role="dialog" aria-modal="true" aria-labelledby="ab-m-title">
+            <div class="m-hd">
+              <span id="ab-m-title">预警明细</span>
+              <button class="m-x" id="ab-m-x" aria-label="关闭"><svg class="ico"><use href="#i-close"/></svg></button>
+            </div>
+            <div class="ab-m-sub" id="ab-m-sub"></div>
+            <div class="seg ab-tabs" id="ab-m-tabs"></div>
+            <div class="m-bd">
+              <div class="tbl-wrap">
+                <table class="tbl">
+                  <thead><tr>
+                    <th>命中日期</th><th style="min-width:140px">维度</th><th class="num">命中值</th><th class="num">阈值</th><th style="min-width:220px">明细说明</th><th>状态</th><th>操作</th>
+                  </tr></thead>
+                  <tbody id="ab-m-tb"><tr><td colspan="7"><div class="ab-empty">加载中…</div></td></tr></tbody>
+                </table>
+              </div>
+              <div class="pager">
+                <span id="ab-m-total">共 0 条</span>
+                <button class="pg-btn" id="ab-m-prev">‹</button>
+                <span id="ab-m-cur">1 / 1</span>
+                <button class="pg-btn" id="ab-m-next">›</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ==================== ⓪e 数据统计 → 预警中心（W8） ==================== -->
       <section class="page" id="page-alert">
         <div class="card" id="card-rules">
@@ -2770,7 +2813,8 @@
 
 <div id="msgwrap"></div>
 
-<script src="js/admin.js?v=20261204f"></script>
+<script src="js/admin.js?v=20261204g"></script>
 <script src="js/config-page.js?v=20261124c"></script>
+<script src="js/alert-board.js?v=20261204g"></script>
 </body>
 </html>

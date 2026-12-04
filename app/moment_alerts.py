@@ -33,6 +33,7 @@ moment_display.py 五阶段拉取产物，完整口径，数值可直接对照�
 """
 import logging
 import os
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Dict, List, Optional, Set
 
@@ -58,12 +59,15 @@ RULE_DELIVER_RATE_LOW = "deliver_rate_low"
 RULE_PUBLISH_LOW = "publish_low"      # 历史遗留（76ed252 代理口径），仅展示存量记录
 RULE_REACH_DROP = "reach_drop"
 RULE_REACH_SPIKE = "reach_spike"
+# 2026-12-04 新增（feat/alert-board-v2 契约规则 9）：门店连续 >N 天无企业朋友圈任务
+RULE_NO_PUBLISH = "no_publish"
 
 RULE_NAMES = {
     RULE_DELIVER_RATE_LOW: "送达率偏低",
     RULE_PUBLISH_LOW: "发表率偏低",
     RULE_REACH_DROP: "触达骤降",
     RULE_REACH_SPIKE: "触达大增",
+    RULE_NO_PUBLISH: "企业朋友圈断更",
 }
 
 
@@ -81,8 +85,10 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
-# 送达率偏低警戒线（%）：送达/可见 × 100 < 该值触发（参考口径 70；env 可调）
-PUBLISH_RATE_LIMIT = _env_float("SCRM_MOMENT_ALERT_PUBLISH_RATE", "70")
+# 送达率偏低警戒线（%）：送达/可见 × 100 < 该值触发。
+# 2026-12-04 契约规则 6：默认由 70 调整为 80（实证 38 天：<70% 仅命中 4 条形同虚设，
+# <80% 命中 43 条约每天 1 条）。**沿用现有 env 名**，避免破坏线上已显式设置的配置。
+PUBLISH_RATE_LIMIT = _env_float("SCRM_MOMENT_ALERT_PUBLISH_RATE", "80")
 # 历史遗留（76ed252 代理口径 publish_low 用），完整口径评估不再使用，保留防测试引用
 PUBLISH_MIN_SENDERS = _env_int("SCRM_MOMENT_ALERT_PUBLISH_MIN_SENDERS", 1)
 # 触达骤降：跌幅阈值（当日 ≤ 前7日均值 × DROP_RATIO/100）与基准门槛（均值 ≥ 该值才评估）
@@ -94,6 +100,16 @@ REACH_SPIKE_BASELINE = _env_int("SCRM_MOMENT_ALERT_REACH_SPIKE_BASELINE", 1000)
 # 基准窗口：前 N 个有数据日（对齐参考任务「前 7 日均值」）与回看窗口天数
 BASELINE_DAYS = _env_int("SCRM_MOMENT_ALERT_BASELINE_DAYS", 7)
 LOOKBACK_DAYS = _env_int("SCRM_MOMENT_ALERT_LOOKBACK_DAYS", 30)
+# 2026-12-04 契约规则 7：触达骤降必须「当日有企业任务（corp_cnt>0）」才评估。
+# 实证根因：原口径 38 天命中 86 条（每天 2.3 条）噪音大，多数日子 corp_cnt=0
+# （当天没发企业任务、只有个人发表），属运营节奏而非异常。
+REACH_DROP_REQUIRE_CORP = _env_int("SCRM_MOMENT_ALERT_REACH_DROP_REQUIRE_CORP", 1)
+# 2026-12-04 契约规则 9：连续 >N 天无企业朋友圈任务即预警（默认 3）。
+# 用户明确裁决：**不加**「近 90 天活跃」前提、**不过滤**周末节假日。
+# 已知副作用：从不发圈的门店会持续报警（做成开关，需要时再打开）。
+NO_PUBLISH_DAYS = _env_int("SCRM_MOMENT_ALERT_NO_PUBLISH_DAYS", 3)
+NO_PUBLISH_REQUIRE_ACTIVE = _env_int("SCRM_MOMENT_ALERT_NOPUBLISH_REQUIRE_ACTIVE", 0)
+NO_PUBLISH_ACTIVE_DAYS = _env_int("SCRM_MOMENT_ALERT_NOPUBLISH_ACTIVE_DAYS", 90)
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +379,13 @@ def _evaluate_one_day(db: Session, d: date) -> int:
                 ):
                     created += 1
             # 触达骤降
-            elif avg >= REACH_DROP_BASELINE and vis <= avg * (REACH_DROP_RATIO / 100):
+            # 2026-12-04 契约规则 7：必须当日有企业任务（corp_cnt>0）才评估——
+            # 「今天没安排投放」属运营节奏，不是异常（实证：原口径 38 天命中 86 条噪音大）
+            elif (
+                avg >= REACH_DROP_BASELINE
+                and vis <= avg * (REACH_DROP_RATIO / 100)
+                and (not REACH_DROP_REQUIRE_CORP or int(today_row.corp_cnt or 0) > 0)
+            ):
                 if _add_alert(
                     db,
                     rule_code=RULE_REACH_DROP,
@@ -404,6 +426,87 @@ def _evaluate_one_day(db: Session, d: date) -> int:
                     ),
                 ):
                     created += 1
+
+    # -----------------------------------------------------------------------
+    # 规则 9：企业朋友圈断更（2026-12-04 契约新增）
+    # 口径：门店连续 >NO_PUBLISH_DAYS 天无企业任务（corp_cnt=0 或该日无记录）→ 预警。
+    # 用户明确裁决：**不加**「近 90 天活跃」前提、**不过滤**周末节假日。
+    # 断更天数写 hit_value，baseline_value 存最近一次有企业任务的日期（YYYYMMDD 整数）。
+    # -----------------------------------------------------------------------
+    created += _evaluate_no_publish(db, d, labels)
+    return created
+
+
+def _evaluate_no_publish(
+    db: Session, d: date, labels: Dict[int, str]
+) -> int:
+    """规则 9：逐店统计「距最近一次有企业任务（corp_cnt>0）的天数」。
+
+    数据源 = wecom_moment_store_daily。corp_cnt=0 **或**该日无记录都算「无企业任务」。
+    NO_PUBLISH_REQUIRE_ACTIVE=1 时只对近 NO_PUBLISH_ACTIVE_DAYS 天活跃过的门店生效
+    （默认关闭——用户裁决不加活跃前提；开关保留以备噪音治理）。
+    """
+    window_start = d - timedelta(days=max(NO_PUBLISH_ACTIVE_DAYS, LOOKBACK_DAYS))
+    rows = db.execute(
+        select(
+            WeComMomentStoreDaily.store_dept_id,
+            WeComMomentStoreDaily.stat_date,
+            WeComMomentStoreDaily.corp_cnt,
+        ).where(
+            WeComMomentStoreDaily.stat_date >= window_start,
+            WeComMomentStoreDaily.stat_date <= d,
+        )
+    ).all()
+    if not rows:
+        return 0
+
+    # store → [(date, corp_cnt)]，按日期升序
+    by_store: Dict[int, List[tuple]] = defaultdict(list)
+    for sid, sdate, corp in rows:
+        by_store[int(sid)].append((sdate, int(corp or 0)))
+
+    created = 0
+    for sid, items in by_store.items():
+        items.sort(key=lambda t: t[0])
+        # 当日若本身有企业任务 → 未断更，跳过
+        today = next((c for dt, c in items if dt == d), 0)
+        if today > 0:
+            continue
+        # 最近一次 corp_cnt>0 的日期
+        last_active = next(
+            (dt for dt, c in reversed(items) if c > 0), None
+        )
+        if last_active is None:
+            # 窗口内从未发过企业任务
+            if NO_PUBLISH_REQUIRE_ACTIVE:
+                continue   # 开关打开时：从不发圈的店不报警
+            # 开关关闭（默认）：以窗口起点为参照，断更天数 = 窗口跨度
+            gap = (d - items[0][0]).days
+            base_date = items[0][0]
+        else:
+            gap = (d - last_active).days
+            base_date = last_active
+
+        if gap <= NO_PUBLISH_DAYS:
+            continue
+
+        store_name = labels.get(sid, "")
+        if _add_alert(
+            db,
+            rule_code=RULE_NO_PUBLISH,
+            alert_date=d,
+            store_dept_id=sid,
+            store_name=store_name,
+            moment_task_id=0,
+            hit_value=gap,
+            baseline_value=int(base_date.strftime("%Y%m%d")),
+            detail=(
+                f"门店「{store_name or sid}」已连续 {gap} 天无企业朋友圈任务"
+                f"（最近一次有企业任务：{base_date.isoformat()}，"
+                f"超过 {NO_PUBLISH_DAYS} 天警戒线）"
+            ),
+        ):
+            created += 1
     return created
 
 

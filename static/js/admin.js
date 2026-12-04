@@ -173,6 +173,7 @@ var MODULES = {
     { page: "dashboard", name: "工作台首页", perm: "wecom:stat:read" },
     { page: "dataq", name: "数据质量", perm: "wecom:stat:read" },
     { page: "statboard", name: "统计看板", perm: "wecom:stat:read" },
+    { page: "alertboard", name: "预警看板", perm: "wecom:alert:read" },
     { page: "alert", name: "预警中心", perm: "wecom:alert:read" },
     { page: "operalert", name: "操作预警", perm: "wecom:alertcenter:read" }
   ]},
@@ -483,6 +484,7 @@ function onPageShown(page){
   if(page === "statboard"){ loadStatBoard(); }
   if(page === "momentdaily"){ loadMomentDaily(); }  /* feat/moment-store-daily：朋友圈门店日报 */
   if(page && String(page).indexOf("store-") === 0){ loadStoreDetail(parseInt(String(page).slice(6), 10)); }
+  if(page === "alertboard"){ loadAlertBoard(); }  /* feat/alert-board-v2：统一预警看板（逻辑见 alert-board.js） */
   if(page === "alert"){ loadAlertCenter(); }
   if(page === "operlog"){ loadOperLogBoard(); }  /* N1 M2：成员操作日志看板 */
   if(page === "operalert"){ loadOperAlertCenter(); }  /* P1 轻量操作预警独立页 */

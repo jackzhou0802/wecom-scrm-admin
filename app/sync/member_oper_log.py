@@ -10,7 +10,8 @@
    + detail_hash 幂等键 → 批量 upsert 明细表（重复拉取/补拉/重跑安全可重入）
 ④ 日汇总重算：DELETE 目标日 + INSERT GROUP BY (userid, oper_type)（看板聚合
    唯一数据源，明细表仅补拉追溯用）
-⑤ 预警评估 R2/R3（独立 try/except，异常只记日志不反噬任务）
+⑤ 预警评估（独立 try/except，异常只记日志不反噬任务）：契约 4 条操作域规则
+   R_DEL_MEMBER / R_DEL_COMPANY / R_NEW_DEVICE / R_DEVICE_LOCK
 
 口径：
 - target_date 默认昨日（cron 04:00 在 02:00 通讯录同步之后）；指定历史日期 =
@@ -18,8 +19,8 @@
 - 接口约束（100178）：跨度 ≤7 天、回溯 ≤180 天、limit ≤400/页、限频 600 次/分钟
 - 任务计数（D2 §4.1）：total=拉取行数、success=upsert 行数、fail=失败片数，
   失败片记入 remark；状态 = fail>0 ? failed : success（重跑即可补齐）
-- op_type 枚举映射首次真实拉取后校准（constants 集中一处），校准前类型分布
-  显示「类型 N」，不影响落库与预警阈值判定
+- op_type 枚举映射见 app/oper_types.py（契约第一节 13 种官方枚举），detail
+  的每个 item 均带 oper_type_name 中文名，不再出现「类型 N」
 """
 import asyncio
 import hashlib
@@ -33,13 +34,23 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.calibers import ADD_WAY_TRANSFER
 from app.models import (
+    WeComCustomerFollow,
+    WeComFollowLossEvent,
     WeComMemberOperLog,
     WeComMemberOperLogDaily,
     WeComMemberOperLogMember,
     WeComOperLogAlert,
     WeComSyncLog,
     WeComSyncTask,
+)
+from app.oper_types import (
+    ALERTED_OPER_TYPES,
+    OPER_TYPE_DEL_CUSTOMER,
+    OPER_TYPE_DEVICE_LOCK,
+    OPER_TYPE_NEW_DEVICE,
+    oper_type_name,
 )
 from app.sync.retry import call_with_retry
 from app.sync.task_status import final_task_status
@@ -66,27 +77,60 @@ SNAPSHOT_CONCURRENCY = int(os.getenv("SCRM_OPERLOG_SNAPSHOT_CONCURRENCY", "5"))
 # 刷新失败不写缓存（下次任务自动重试）。服务重启清零，无副作用。
 _snapshot_done_on: Optional[date] = None
 
-# 预警阈值（env 可调；用户裁决先按建议值跑后校准，HANDOFF §七第 7 项）
-ALERT_RULE_SENTINEL_USER = "__company__"   # R3 全公司口径的 userid 哨兵值
-ALERT_MEMBER_DAILY_DEFAULT = 3             # R2：单成员单日同一类型次数阈值
-ALERT_TYPE_DAILY_DEFAULT = 50              # R3：某类型全公司单日总量阈值
+# ---------------------------------------------------------------------------
+# 预警规则（ALERT_BOARD_CONTRACT.md 第一节，2026-12-04 起为唯一权威定义）
+# 旧 R2（单成员单日同类型）/ R3（单类型全司单日总量）已按契约**整体取消**，
+# 评估引擎只产出下面 4 条操作域规则；oper_type=1（添加客户）与一切低频类型
+# （改昵称/封禁登录/换手机号/换绑微信/邀请/应用变更/解锁设备…）一律不预警。
+# ---------------------------------------------------------------------------
+ALERT_RULE_SENTINEL_USER = "__company__"   # 全公司口径（规则 2/5）的 userid 哨兵值
 
-# 操作类型枚举（企微 100178 接口官方定义，2025/07/10 版）
-# 1-添加外部联系人 2-删除外部联系人 3-标记企业客户 4-新设备登录 5-更换手机号
-# 6-绑定微信号 7-换绑微信号 8-邀请成员 9-封禁登录 11-修改昵称 12-修改姓名
-# 13-副设备登录 15-确认高级功能订单 16-应用变更 17-确认会话内容存档订单
-# 20-封禁互通 21-锁定设备
-OPER_TYPE_ADD_EXTERNAL = 1    # 添加外部联系人：正常获客行为，不做预警（用户裁决）
-OPER_TYPE_DEL_EXTERNAL = 2    # 删除外部联系人：客户资产流失，单成员单日超阈值才预警
+RULE_DEL_MEMBER = "R_DEL_MEMBER"       # 规则 1：员工主动删除客户 · 单员工（high）
+RULE_DEL_COMPANY = "R_DEL_COMPANY"     # 规则 2：员工主动删除客户 · 全司（high）
+RULE_NEW_DEVICE = "R_NEW_DEVICE"       # 规则 4：新设备登录 · 单员工（low）
+RULE_DEVICE_LOCK = "R_DEVICE_LOCK"     # 规则 5：锁定设备 · 全司（low）
 
-# 删除外部联系人专属阈值：单成员单日 >5（即 ≥6）才预警（用户裁决，区别于
-# 其他类型默认 3 次；其余类型沿用 ALERT_MEMBER_DAILY_DEFAULT）
-ALERT_DEL_EXTERNAL_DAILY_DEFAULT = 6
+# rule_code → rule_key（跨三张表统一标识，前端卡片墙按它分组）
+RULE_KEYS = {
+    RULE_DEL_MEMBER: "staff_del_customer_member",
+    RULE_DEL_COMPANY: "staff_del_customer_company",
+    RULE_NEW_DEVICE: "new_device_login",
+    RULE_DEVICE_LOCK: "device_lock_company",
+}
+
+# 阈值（env 可调；语义一律是「> 阈值」即 >= 阈值+1）
+ALERT_DEL_MEMBER_DAILY_DEFAULT = 10     # 规则 1：单员工单日真实删除 >10
+ALERT_DEL_COMPANY_DAILY_DEFAULT = 50    # 规则 2：全司单日真实删除 >50
+ALERT_NEW_DEVICE_DAILY_DEFAULT = 3      # 规则 4：单员工单日新设备登录 >3
+ALERT_DEVICE_LOCK_USERS_DEFAULT = 10    # 规则 5：单日锁定设备涉及员工 >10 人
+
+# 兜底路径（loss_event 无数据的历史日期）：全司当日 201/202 接手量 >= 删除量 × 0.8
+# → suspect_transfer=true，命中值按 0 计（不产生预警记录，仅日志）
+SUSPECT_TRANSFER_RATIO_DEFAULT = 0.8
+
+# detail.items 明细条数上限（规则 2 全司口径可能涉及上百成员，防止 Text 膨胀）
+DETAIL_ITEMS_LIMIT = 100
+# wecom_customer_follow（62 万行）in_() 分批大小，避免超长 SQL / 索引失效
+_FOLLOW_IN_CHUNK = 500
+
+# ⚠️ 以下两个常量已随 R2/R3 取消而废弃：评估引擎不再使用，
+# app/routers/oper_log.py 的只读展示也已改用上面 4 条新规则常量（无引用）。
+# 仅为兼容 docs/ALERT_BOARD_RULES_2026-12-04.md 的废弃说明与外部脚本而保留，
+# 不得再用于任何阈值判定。
+ALERT_MEMBER_DAILY_DEFAULT = 3
+ALERT_TYPE_DAILY_DEFAULT = 50
 
 
 def _threshold(env_key: str, default: int) -> int:
     try:
         return int(os.getenv(env_key, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _ratio(env_key: str, default: float) -> float:
+    try:
+        return float(os.getenv(env_key, str(default)))
     except (TypeError, ValueError):
         return default
 
@@ -365,113 +409,363 @@ async def run_member_oper_log_sync(
     return task.status
 
 
-def _evaluate_oper_log_alerts(db: Session, target_date: date) -> str:
-    """预警评估 v1（R2/R3，D2 §4.3）：评估源=日汇总表当日数据。
+def _day_bounds(target_date: date) -> Tuple[datetime, datetime]:
+    """目标日的 [00:00, 次日 00:00) 半开区间（loss_time / add_time 比较用）。"""
+    start = datetime.combine(target_date, datetime.min.time())
+    return start, start + timedelta(days=1)
 
-    - R2：单成员单日同一操作类型次数超阈值（默认 3，high）；删除外部联系人
-      （type=2）用专属阈值（>5 即 ≥6）；添加外部联系人（type=1）不做预警
-      ——同一成员多种类型命中合并为一条，触发项进 detail JSON
-    - R3：某操作类型全公司单日总量 > SCRM_OPERLOG_ALERT_TYPE_DAILY（默认 50，mid）
-      —— userid 存哨兵 __company__；添加外部联系人（type=1）排除（正常获客量级大）
-    - 去重：UK (oper_date, rule_code, userid) upsert（重复评估覆盖，不重复告警）
-    - R1/R4（敏感类型锚点）留 rule_code 占位，op_type 枚举校准后启用
+
+def _chunked(seq: List[str], size: int):
+    for i in range(0, len(seq), size):
+        yield seq[i:i + size]
+
+
+def _transfer_counts(
+    db: Session, target_date: date, userids: List[str]
+) -> Tuple[Dict[str, int], bool]:
+    """规则 1/2 的交接数（精确路径）：逐条 loss_event 判断客户是否被**其他成员**
+    以 add_way∈{201,202} 且 status=1 有效持有（与 app/routers/stats.py 的
+    `_is_handover` 同口径，常量取 app.calibers.ADD_WAY_TRANSFER）。
+
+    返回 (userid → 交接数, 该日 loss_event 是否有数据)。
+    - 「该日 loss_event 无数据」（11-25 之前的历史日期，官方无明细接口）→
+      has_loss_data=False，调用方走兜底路径（suspect_transfer 判定）。
+    - 批量 in_() 查询：loss_event 按日 + 成员一次性取，follow 按 external_userid
+      分批（500/批）一次性取，**无 N+1 循环查询**。
     """
-    t_member = _threshold("SCRM_OPERLOG_ALERT_MEMBER_DAILY", ALERT_MEMBER_DAILY_DEFAULT)
-    t_del = _threshold("SCRM_OPERLOG_ALERT_DEL_EXTERNAL_DAILY", ALERT_DEL_EXTERNAL_DAILY_DEFAULT)
-    t_type = _threshold("SCRM_OPERLOG_ALERT_TYPE_DAILY", ALERT_TYPE_DAILY_DEFAULT)
+    day_start, day_end = _day_bounds(target_date)
+    has_loss_data = bool(
+        db.execute(
+            select(func.count())
+            .select_from(WeComFollowLossEvent)
+            .where(
+                WeComFollowLossEvent.loss_time >= day_start,
+                WeComFollowLossEvent.loss_time < day_end,
+            )
+        ).scalar()
+    )
+    if not has_loss_data or not userids:
+        return {}, has_loss_data
 
-    # R2：命中行按成员聚合。SQL 先按较低阈值 t_member 拉候选，排除添加联系人
-    # （type=1），删除联系人（type=2）在 Python 层用更高阈值 t_del 二次过滤
-    # （删除需 >5 次才预警，其他类型 ≥3 即预警）。
-    r2_rows = db.execute(
+    loss_rows = db.execute(
+        select(
+            WeComFollowLossEvent.wecom_userid,
+            WeComFollowLossEvent.external_userid,
+        ).where(
+            WeComFollowLossEvent.loss_time >= day_start,
+            WeComFollowLossEvent.loss_time < day_end,
+            WeComFollowLossEvent.wecom_userid.in_(userids),
+        )
+    ).all()
+    if not loss_rows:
+        return {}, True
+
+    ext_ids = sorted({str(r.external_userid) for r in loss_rows if r.external_userid})
+    transfer_holders: Dict[str, set] = defaultdict(set)
+    for chunk in _chunked(ext_ids, _FOLLOW_IN_CHUNK):
+        holder_rows = db.execute(
+            select(
+                WeComCustomerFollow.external_userid,
+                WeComCustomerFollow.wecom_userid,
+            ).where(
+                WeComCustomerFollow.status == 1,
+                WeComCustomerFollow.add_way.in_(ADD_WAY_TRANSFER),
+                WeComCustomerFollow.external_userid.in_(chunk),
+            )
+        ).all()
+        for euid, uid in holder_rows:
+            transfer_holders.setdefault(str(euid), set()).add(str(uid))
+
+    counts: Dict[str, int] = defaultdict(int)
+    for row in loss_rows:
+        uid = str(row.wecom_userid)
+        holders = transfer_holders.get(str(row.external_userid)) or set()
+        # 「其他成员」持有才算交接（本人重新以 201/202 持有不抵扣）
+        if holders - {uid}:
+            counts[uid] += 1
+    return dict(counts), True
+
+
+def _company_transfer_intake(db: Session, target_date: date) -> int:
+    """当日全司 add_way∈{201,202} 接手量（兜底路径判据）。"""
+    day_start, day_end = _day_bounds(target_date)
+    return int(
+        db.execute(
+            select(func.count())
+            .select_from(WeComCustomerFollow)
+            .where(
+                WeComCustomerFollow.add_way.in_(ADD_WAY_TRANSFER),
+                WeComCustomerFollow.add_time >= day_start,
+                WeComCustomerFollow.add_time < day_end,
+            )
+        ).scalar()
+        or 0
+    )
+
+
+def _upsert_alert(
+    db: Session,
+    target_date: date,
+    rule_code: str,
+    userid: str,
+    level: str,
+    detail: Dict[str, Any],
+) -> None:
+    """按 UK (oper_date, rule_code, userid) upsert（重复评估覆盖，不重复告警）。"""
+    upsert_unique_row(
+        db,
+        WeComOperLogAlert,
+        {"oper_date": target_date, "rule_code": rule_code, "userid": userid},
+        {
+            "level": level,
+            "detail": json.dumps(detail, ensure_ascii=False),
+            "status": "pending",
+            # V1.05：重复评估重置 pending 时同步清处置留痕
+            "handled_by": None,
+            "handled_at": None,
+            "handle_note": None,
+        },
+    )
+
+
+def _evaluate_oper_log_alerts(db: Session, target_date: date) -> str:
+    """操作域预警评估（ALERT_BOARD_CONTRACT.md 第一节/第二节，2026-12-04）。
+
+    评估源 = 日汇总表当日数据；只拉 ALERTED_OPER_TYPES（2/4/21）三类，其余类型
+    （含 type=1 添加客户）SQL 层就不取，Python 层更不可能混入 items。
+
+    | rule_code       | rule_key                    | 维度   | 阈值 | level | 命中值                      |
+    |-----------------|-----------------------------|--------|------|-------|-----------------------------|
+    | R_DEL_MEMBER    | staff_del_customer_member   | 单员工 | >10  | high  | type=2 数 **剔除交接**      |
+    | R_DEL_COMPANY   | staff_del_customer_company  | 全司   | >50  | high  | 全司 type=2 汇总**剔除交接**|
+    | R_NEW_DEVICE    | new_device_login            | 单员工 | >3   | low   | type=4 次数                 |
+    | R_DEVICE_LOCK   | device_lock_company         | 全司   | >10人| low   | type=21 **去重成员数**      |
+
+    - 规则 1/2 命中值 = oplog_cnt − transfer_cnt（交接剔除，见 _transfer_counts）；
+      loss_event 无数据的历史日期走兜底：全司当日 201/202 接手量 ≥ 删除量×0.8
+      → suspect_transfer=true，命中值按 0 计（不产生预警记录，仅记日志）。
+    - 阈值语义一律「> 阈值」（即 >= 阈值+1）；每条规则 detail 只写**自己**那一个
+      threshold（修掉历史 `max()` 混阈值的展示 bug）。
+    - items 只包含该规则对应的单一 oper_type，且每项带 oper_type_name 中文名。
+    - 去重：UK (oper_date, rule_code, userid) upsert（重复评估覆盖，不重复告警）。
+    """
+    t_del_member = _threshold(
+        "SCRM_OPERLOG_ALERT_DEL_MEMBER_DAILY", ALERT_DEL_MEMBER_DAILY_DEFAULT
+    )
+    t_del_company = _threshold(
+        "SCRM_OPERLOG_ALERT_DEL_COMPANY_DAILY", ALERT_DEL_COMPANY_DAILY_DEFAULT
+    )
+    t_new_device = _threshold(
+        "SCRM_OPERLOG_ALERT_NEW_DEVICE_DAILY", ALERT_NEW_DEVICE_DAILY_DEFAULT
+    )
+    t_device_lock = _threshold(
+        "SCRM_OPERLOG_ALERT_DEVICE_LOCK_USERS", ALERT_DEVICE_LOCK_USERS_DEFAULT
+    )
+    suspect_ratio = _ratio(
+        "SCRM_OPERLOG_SUSPECT_TRANSFER_RATIO", SUSPECT_TRANSFER_RATIO_DEFAULT
+    )
+
+    rows = db.execute(
         select(
             WeComMemberOperLogDaily.userid,
             WeComMemberOperLogDaily.oper_type,
             WeComMemberOperLogDaily.cnt,
-        )
-        .where(
+        ).where(
             WeComMemberOperLogDaily.oper_date == target_date,
-            WeComMemberOperLogDaily.oper_type != OPER_TYPE_ADD_EXTERNAL,
-            WeComMemberOperLogDaily.cnt >= t_member,
+            WeComMemberOperLogDaily.oper_type.in_(ALERTED_OPER_TYPES),
         )
-        .order_by(WeComMemberOperLogDaily.userid, WeComMemberOperLogDaily.cnt.desc())
     ).all()
-    r2_count = 0
-    per_user: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
-    for row in r2_rows:
-        # 删除外部联系人：单成员单日需 >5（≥6）才预警；其余类型维持 t_member 阈值
-        if row.oper_type == OPER_TYPE_DEL_EXTERNAL:
-            if int(row.cnt) < t_del:
-                continue
-        per_user[row.userid].append((row.oper_type, int(row.cnt)))
-    for userid, items in per_user.items():
-        # detail 阈值按类型区分：删除联系人展示专属阈值，其余展示通用阈值
-        max_threshold = max(
-            (t_del if t == OPER_TYPE_DEL_EXTERNAL else t_member for t, _ in items),
-            default=t_member,
-        )
-        upsert_unique_row(
-            db,
-            WeComOperLogAlert,
-            {"oper_date": target_date, "rule_code": "R2", "userid": userid},
-            {
-                "level": "high",
-                "detail": json.dumps(
-                    {"threshold": max_threshold, "items": [
-                        {"oper_type": t, "cnt": c} for t, c in items
-                    ]},
-                    ensure_ascii=False,
-                ),
-                "status": "pending",
-                # V1.05：重复评估重置 pending 时同步清处置留痕
-                "handled_by": None,
-                "handled_at": None,
-                "handle_note": None,
-            },
-        )
-        r2_count += 1
 
-    # R3：全公司口径按类型聚合（排除添加外部联系人 type=1）
-    r3_rows = db.execute(
-        select(
-            WeComMemberOperLogDaily.oper_type,
-            func.sum(WeComMemberOperLogDaily.cnt).label("total"),
-        )
-        .where(
-            WeComMemberOperLogDaily.oper_date == target_date,
-            WeComMemberOperLogDaily.oper_type != OPER_TYPE_ADD_EXTERNAL,
-        )
-        .group_by(WeComMemberOperLogDaily.oper_type)
-    ).all()
-    r3_count = 0
-    for row in r3_rows:
-        total = int(row.total or 0)
-        if total <= t_type:
+    del_by_user: Dict[str, int] = {}
+    device_by_user: Dict[str, int] = {}
+    lock_by_user: Dict[str, int] = {}
+    for row in rows:
+        uid = str(row.userid or "").strip()
+        if not uid:
             continue
-        upsert_unique_row(
-            db,
-            WeComOperLogAlert,
+        cnt = int(row.cnt or 0)
+        if cnt <= 0:
+            continue
+        t = int(row.oper_type)
+        if t == OPER_TYPE_DEL_CUSTOMER:
+            del_by_user[uid] = del_by_user.get(uid, 0) + cnt
+        elif t == OPER_TYPE_NEW_DEVICE:
+            device_by_user[uid] = device_by_user.get(uid, 0) + cnt
+        elif t == OPER_TYPE_DEVICE_LOCK:
+            lock_by_user[uid] = lock_by_user.get(uid, 0) + cnt
+
+    del_userids = sorted(del_by_user)
+    transfer_map, has_loss_data = _transfer_counts(db, target_date, del_userids)
+    company_intake = (
+        0 if has_loss_data else _company_transfer_intake(db, target_date)
+    )
+
+    def _del_detail(
+        rule_code: str,
+        threshold: int,
+        oplog_cnt: int,
+        transfer_cnt: int,
+        suspect: bool,
+        items: List[Dict[str, Any]],
+        items_total: int,
+    ) -> Dict[str, Any]:
+        real_cnt = max(oplog_cnt - transfer_cnt, 0)
+        return {
+            "rule_key": RULE_KEYS[rule_code],
+            "oper_type": OPER_TYPE_DEL_CUSTOMER,
+            "oper_type_name": oper_type_name(OPER_TYPE_DEL_CUSTOMER),
+            "threshold": threshold,
+            "oplog_cnt": oplog_cnt,
+            "transfer_cnt": transfer_cnt,
+            "real_cnt": real_cnt,
+            "suspect_transfer": suspect,
+            "items_total": items_total,
+            "items": items,
+        }
+
+    # ---------------- 规则 1：员工主动删除客户 · 单员工 ----------------
+    r1_count = 0
+    suspect_users: List[str] = []
+    for uid in del_userids:
+        oplog_cnt = del_by_user[uid]
+        transfer_cnt = min(int(transfer_map.get(uid, 0)), oplog_cnt)
+        suspect = (not has_loss_data) and (
+            company_intake >= oplog_cnt * suspect_ratio
+        )
+        if suspect:
+            # 兜底路径：命中值按 0 计，不产生预警记录，仅留日志
+            suspect_users.append(uid)
+            logger.info(
+                "操作预警疑似交接批量转移（不产生记录）date=%s rule=%s userid=%s "
+                "oplog_cnt=%s 全司当日201/202接手量=%s",
+                target_date, RULE_DEL_MEMBER, uid, oplog_cnt, company_intake,
+            )
+            continue
+        real_cnt = oplog_cnt - transfer_cnt
+        if real_cnt <= t_del_member:
+            continue
+        _upsert_alert(
+            db, target_date, RULE_DEL_MEMBER, uid, "high",
+            _del_detail(
+                RULE_DEL_MEMBER, t_del_member, oplog_cnt, transfer_cnt, False,
+                [{
+                    "userid": uid,
+                    "oper_type": OPER_TYPE_DEL_CUSTOMER,
+                    "oper_type_name": oper_type_name(OPER_TYPE_DEL_CUSTOMER),
+                    "cnt": oplog_cnt,
+                    "transfer_cnt": transfer_cnt,
+                    "real_cnt": real_cnt,
+                }],
+                1,
+            ),
+        )
+        r1_count += 1
+
+    # ---------------- 规则 2：员工主动删除客户 · 全司 ----------------
+    r2_count = 0
+    company_oplog = sum(del_by_user.values())
+    company_transfer = sum(
+        min(int(transfer_map.get(uid, 0)), del_by_user[uid]) for uid in del_userids
+    )
+    company_suspect = (not has_loss_data) and (
+        company_intake >= company_oplog * suspect_ratio
+    )
+    if company_oplog > 0 and company_suspect:
+        logger.info(
+            "操作预警疑似交接批量转移（不产生记录）date=%s rule=%s oplog_cnt=%s "
+            "全司当日201/202接手量=%s",
+            target_date, RULE_DEL_COMPANY, company_oplog, company_intake,
+        )
+    elif company_oplog > 0 and (company_oplog - company_transfer) > t_del_company:
+        # items 按删除量降序取前 N，全量条数写 items_total（防 detail 膨胀）
+        ordered = sorted(del_by_user.items(), key=lambda kv: (-kv[1], kv[0]))
+        items = [
             {
-                "oper_date": target_date,
-                "rule_code": "R3",
-                "userid": ALERT_RULE_SENTINEL_USER,
-            },
+                "userid": uid,
+                "oper_type": OPER_TYPE_DEL_CUSTOMER,
+                "oper_type_name": oper_type_name(OPER_TYPE_DEL_CUSTOMER),
+                "cnt": cnt,
+                "transfer_cnt": min(int(transfer_map.get(uid, 0)), cnt),
+                "real_cnt": cnt - min(int(transfer_map.get(uid, 0)), cnt),
+            }
+            for uid, cnt in ordered[:DETAIL_ITEMS_LIMIT]
+        ]
+        _upsert_alert(
+            db, target_date, RULE_DEL_COMPANY, ALERT_RULE_SENTINEL_USER, "high",
+            _del_detail(
+                RULE_DEL_COMPANY, t_del_company, company_oplog, company_transfer,
+                False, items, len(ordered),
+            ),
+        )
+        r2_count = 1
+
+    # ---------------- 规则 4：新设备登录 · 单员工 ----------------
+    r4_count = 0
+    for uid, cnt in sorted(device_by_user.items()):
+        if cnt <= t_new_device:
+            continue
+        _upsert_alert(
+            db, target_date, RULE_NEW_DEVICE, uid, "low",
             {
-                "level": "mid",
-                "detail": json.dumps(
-                    {"threshold": t_type, "oper_type": row.oper_type, "total": total},
-                    ensure_ascii=False,
-                ),
-                "status": "pending",
-                # V1.05：重复评估重置 pending 时同步清处置留痕
-                "handled_by": None,
-                "handled_at": None,
-                "handle_note": None,
+                "rule_key": RULE_KEYS[RULE_NEW_DEVICE],
+                "oper_type": OPER_TYPE_NEW_DEVICE,
+                "oper_type_name": oper_type_name(OPER_TYPE_NEW_DEVICE),
+                "threshold": t_new_device,
+                "oplog_cnt": cnt,
+                "transfer_cnt": 0,
+                "real_cnt": cnt,
+                "suspect_transfer": False,
+                "items_total": 1,
+                "items": [{
+                    "userid": uid,
+                    "oper_type": OPER_TYPE_NEW_DEVICE,
+                    "oper_type_name": oper_type_name(OPER_TYPE_NEW_DEVICE),
+                    "cnt": cnt,
+                }],
             },
         )
-        r3_count += 1
+        r4_count += 1
+
+    # ---------------- 规则 5：锁定设备 · 全司（去重成员数） ----------------
+    r5_count = 0
+    lock_users = len(lock_by_user)
+    if lock_users > t_device_lock:
+        ordered = sorted(lock_by_user.items(), key=lambda kv: (-kv[1], kv[0]))
+        items = [
+            {
+                "userid": uid,
+                "oper_type": OPER_TYPE_DEVICE_LOCK,
+                "oper_type_name": oper_type_name(OPER_TYPE_DEVICE_LOCK),
+                "cnt": cnt,
+            }
+            for uid, cnt in ordered[:DETAIL_ITEMS_LIMIT]
+        ]
+        _upsert_alert(
+            db, target_date, RULE_DEVICE_LOCK, ALERT_RULE_SENTINEL_USER, "low",
+            {
+                "rule_key": RULE_KEYS[RULE_DEVICE_LOCK],
+                "oper_type": OPER_TYPE_DEVICE_LOCK,
+                "oper_type_name": oper_type_name(OPER_TYPE_DEVICE_LOCK),
+                "threshold": t_device_lock,
+                "oplog_cnt": sum(lock_by_user.values()),
+                "transfer_cnt": 0,
+                "real_cnt": lock_users,          # 命中值 = 去重成员数
+                "hit_value": lock_users,
+                "user_cnt": lock_users,
+                "suspect_transfer": False,
+                "items_total": len(ordered),
+                "items": items,
+            },
+        )
+        r5_count = 1
+
     db.commit()
-    note = f"预警 R2×{r2_count}/R3×{r3_count}"
-    if r2_count or r3_count:
+    note = (
+        f"预警 {RULE_DEL_MEMBER}×{r1_count}/{RULE_DEL_COMPANY}×{r2_count}"
+        f"/{RULE_NEW_DEVICE}×{r4_count}/{RULE_DEVICE_LOCK}×{r5_count}"
+    )
+    if suspect_users:
+        note += f"/疑似交接×{len(suspect_users)}"
+    if r1_count or r2_count or r4_count or r5_count or suspect_users:
         logger.info("操作日志预警评估完成 date=%s %s", target_date, note)
     return f"；{note}"

@@ -22,6 +22,7 @@ from app.crypto import CryptoConfigError, EnvelopeCipher  # noqa: F401  启动�
 from app.db import init_tables
 from app.moment_perm_bootstrap import ensure_moment_perms
 from app.routers import (
+    alert_board,
     alerts,
     audit,
     auth,
@@ -193,6 +194,7 @@ def create_app() -> FastAPI:
     app.include_router(oper_log.router)  # N1 M2：成员操作日志（oper_log_tech §6）
     app.include_router(alerts.rules_router)
     app.include_router(alerts.records_router)
+    app.include_router(alert_board.router)  # feat/alert-board-v2：统一预警看板（/api/v1/wecom/alert-board/*）
     app.include_router(transfers.router)
     app.include_router(contactway.router)
     app.include_router(system_db.router)  # W10：数据库连接配置（仅 admin）
