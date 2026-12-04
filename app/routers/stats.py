@@ -66,6 +66,14 @@ router = APIRouter(prefix="/api/v1/wecom/stats", tags=["数据统计"])
 # 客户增量同步的 task_type（与 runner/wecom_sync 路由字面量一致）
 TASK_TYPE_CUSTOMER_DELTA = "customer_delta"
 
+# 「新增客户」口径白名单（2026-12-04 修正）：企微 92132 的 new_contact_cnt 会
+# 把在职/离职继承、管理员分配（add_way=201 内部共享 / 202 分配）计入新增，官方
+# 不可剔除。本地 wecom_customer_follow.add_way 才是可靠依据——只认「主动添加」
+# 来源（1~16：扫描/搜索/名片/群聊/通讯录/微信好友/视频号/会议/客服等），排除
+# 0 未知 / 201 共享 / 202 分配 / 22 / 24 等一切流转、被动来源。流失不受影响，
+# 仍走官方 negative_feedback_cnt（见各接口注释）。
+ADD_WAY_ACTIVE = frozenset(range(1, 17))  # add_way ∈ 1..16 才算真实新增
+
 # ---------------------------------------------------------------------------
 # 进程内 TTL 缓存（性能优化 2026-11-27）
 # ---------------------------------------------------------------------------
@@ -206,9 +214,11 @@ def _today_new_local(
     由客户增量（每 30 分钟）持续刷新；按该口径统计的日新增与官方数几乎一致
     （11-23：581 / 587；11-24：661 / 664；11-25：553 / 553）。
 
-    口径：add_time 落在 [今日 0 点, 明日 0 点) 的跟进关系行数（客户 × 跟进成员，
-    不去重，同 92132 new_contact_cnt 的关系链口径）。不按 status 过滤——今日添加
-    后今日即解除的关系，官方口径同样计入新增。行级可见域同 follow_total。
+    口径：add_time 落在 [今日 0 点, 明日 0 点) 且 add_way ∈ 1..16（主动添加）的
+    跟进关系行数（客户 × 跟进成员，不去重，同 92132 new_contact_cnt 的关系链口径）。
+    排除 add_way=201/202（继承/分配）等流转来源——它们是老客户换归属、非真实新增。
+    不按 status 过滤——今日添加后今日即解除的关系，官方口径同样计入新增。
+    行级可见域同 follow_total。
 
     流失不走本地口径：batch/get_by_user 只返回仍有效的关系，没有删除时间，
     本地只能按「增量发现关系消失」近似，与官方数是否同口径未经对账。
@@ -220,6 +230,7 @@ def _today_new_local(
             select(func.count()).select_from(WeComCustomerFollow).where(
                 WeComCustomerFollow.add_time >= day_start,
                 WeComCustomerFollow.add_time < day_end,
+                WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
             ),
             scope,
             WeComCustomerFollow.member_id,
@@ -237,28 +248,177 @@ def _today_new_local(
     return int(cnt), sync_time
 
 
+def _new_contact_daily_local(
+    db: Session, scope: VisibleScope, start: date, end: date
+) -> Dict[date, int]:
+    """「真实新增」按日聚合 {date: count}（本地 follow 表口径，排除继承/分配）。
+
+    官方 92132 new_contact_cnt 混入 add_way=201/202（继承/分配）——企微把「员工
+    变更归属」也计为新增且不可剔除。此处改用本地 wecom_customer_follow：add_time
+    落在 [start, end] 且 add_way ∈ 1..16（主动添加）的关系行数，行级可见域同
+    follow_total。流失不在此处理，仍读官方表。
+    """
+    day_start = datetime.combine(start, time.min)
+    day_end = datetime.combine(end, time.min) + timedelta(days=1)
+    rows = db.execute(
+        apply_follow_member_scope(
+            select(
+                func.date(WeComCustomerFollow.add_time).label("d"),
+                func.count(),
+            ).where(
+                WeComCustomerFollow.add_time >= day_start,
+                WeComCustomerFollow.add_time < day_end,
+                WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
+            ).group_by(func.date(WeComCustomerFollow.add_time)),
+            scope,
+            WeComCustomerFollow.member_id,
+        )
+    ).all()
+    return {r[0]: int(r[1] or 0) for r in rows if r[0] is not None}
+
+
+def _new_contact_store_range_local(
+    db: Session, scope: VisibleScope, start: date, end: date,
+    store_dept_id: Optional[int] = None,
+) -> Dict[int, int]:
+    """「真实新增」按门店区间聚合 {store_dept_id: count}（本地 follow 表口径）。
+
+    门店归属沿用 _member_store_ids_cached（成员 → 归属门店上溯 is_store=1）；
+    未归属门店（HO）成员的新增不计入任一门店（门店看板只按 store_dept_id 维度，
+    与官方表门店列行为一致）。store_dept_id 下钻收敛到该店成员。
+    """
+    day_start = datetime.combine(start, time.min)
+    day_end = datetime.combine(end, time.min) + timedelta(days=1)
+    stmt = select(
+        WeComCustomerFollow.member_id,
+        func.count(),
+    ).where(
+        WeComCustomerFollow.add_time >= day_start,
+        WeComCustomerFollow.add_time < day_end,
+        WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
+        WeComCustomerFollow.member_id.isnot(None),
+    )
+    if store_dept_id is not None:
+        if store_dept_id == -1:  # 越权哨兵：恒空
+            return {}
+        m2s = _member_store_ids_cached(db)
+        mids = [mid for mid, ss in m2s.items() if store_dept_id in ss]
+        stmt = stmt.where(WeComCustomerFollow.member_id.in_(mids or {-1}))
+    rows = db.execute(
+        apply_follow_member_scope(
+            stmt.group_by(WeComCustomerFollow.member_id),
+            scope, WeComCustomerFollow.member_id,
+        )
+    ).all()
+    m2stores = _member_store_ids_cached(db)
+    out: Dict[int, int] = {}
+    for mid, cnt in rows:
+        for sid in m2stores.get(mid, ()):
+            out[sid] = out.get(sid, 0) + int(cnt or 0)
+    return out
+
+
+def _new_contact_store_local(
+    db: Session, scope: VisibleScope, day: date,
+    store_dept_id: Optional[int] = None,
+) -> Dict[int, int]:
+    """「真实新增」按门店单日聚合（区间 helper 的 start==end 快捷方式）。"""
+    return _new_contact_store_range_local(db, scope, day, day, store_dept_id)
+
+
+def _new_contact_store_daily_local(
+    db: Session, scope: VisibleScope, start: date, end: date,
+    store_dept_id: Optional[int] = None,
+) -> Dict[Tuple[Optional[int], date], int]:
+    """「真实新增」按 (门店, 日) 聚合 {(store_dept_id, date): count}（本地 follow 表）。
+
+    门店归属沿用 _member_store_ids_cached；未归属门店（HO）成员不计入任一门店。
+    """
+    day_start = datetime.combine(start, time.min)
+    day_end = datetime.combine(end, time.min) + timedelta(days=1)
+    stmt = select(
+        WeComCustomerFollow.member_id,
+        func.date(WeComCustomerFollow.add_time).label("d"),
+        func.count(),
+    ).where(
+        WeComCustomerFollow.add_time >= day_start,
+        WeComCustomerFollow.add_time < day_end,
+        WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
+        WeComCustomerFollow.member_id.isnot(None),
+    )
+    if store_dept_id is not None:
+        if store_dept_id == -1:
+            return {}
+        m2s = _member_store_ids_cached(db)
+        mids = [mid for mid, ss in m2s.items() if store_dept_id in ss]
+        stmt = stmt.where(WeComCustomerFollow.member_id.in_(mids or {-1}))
+    rows = db.execute(
+        apply_follow_member_scope(
+            stmt.group_by(WeComCustomerFollow.member_id, "d"),
+            scope, WeComCustomerFollow.member_id,
+        )
+    ).all()
+    m2stores = _member_store_ids_cached(db)
+    out: Dict[Tuple[Optional[int], date], int] = {}
+    for mid, d, cnt in rows:
+        if d is None:
+            continue
+        for sid in m2stores.get(mid, ()):
+            key = (sid, d)
+            out[key] = out.get(key, 0) + int(cnt or 0)
+    return out
+
+
 def _daily_series(
     db: Session, scope: VisibleScope,
     start: date, end: date,
     store_dept_id: Optional[int] = None,
     member_userid: Optional[str] = None,
 ) -> Dict[date, Dict[str, int]]:
-    """按日聚合序列 {date: {"new": n, "negative": m}}（行级 + 下钻过滤）。"""
-    stmt = _apply_drilldown(
+    """按日聚合序列 {date: {"new": n, "negative": m}}（行级 + 下钻过滤）。
+
+    - new：本地真实新增口径（wecom_customer_follow，add_way∈1..16 排除继承/分配）
+    - negative：官方 92132 negative_feedback_cnt（流失口径不变）
+    """
+    # 官方流失 + 今日数据出数判定仍读 wecom_stat_daily
+    neg_stmt = _apply_drilldown(
         _scoped_stat_stmt(scope), store_dept_id, member_userid
     ).where(
         WeComStatDaily.stat_date >= start, WeComStatDaily.stat_date <= end
     )
-    rows = db.execute(
+    neg_rows = db.execute(
         select(
             WeComStatDaily.stat_date,
-            func.sum(WeComStatDaily.new_contact_cnt),
             func.sum(WeComStatDaily.negative_feedback_cnt),
-        ).where(stmt.whereclause).group_by(WeComStatDaily.stat_date)
+        ).where(neg_stmt.whereclause).group_by(WeComStatDaily.stat_date)
     ).all()
+    negative_map = {d: int(neg or 0) for d, neg in neg_rows}
+
+    # 本地真实新增：门店下钻需把 member_id 收敛到该店成员；成员下钻直取该成员
+    new_stmt = select(
+        func.date(WeComCustomerFollow.add_time).label("d"),
+        func.count(),
+    ).where(
+        WeComCustomerFollow.add_time >= datetime.combine(start, time.min),
+        WeComCustomerFollow.add_time < datetime.combine(end, time.min) + timedelta(days=1),
+        WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
+    )
+    if member_userid:
+        new_stmt = new_stmt.where(WeComCustomerFollow.wecom_userid == member_userid)
+    if store_dept_id is not None:
+        m2stores = _member_store_ids_cached(db)
+        sids = [
+            mid for mid, store_ids in m2stores.items() if store_dept_id in store_ids
+        ]
+        new_stmt = new_stmt.where(WeComCustomerFollow.member_id.in_(sids or {-1}))
+    new_stmt = apply_follow_member_scope(new_stmt, scope, WeComCustomerFollow.member_id)
+    new_rows = db.execute(new_stmt.group_by(func.date(WeComCustomerFollow.add_time))).all()
+    new_map = {r[0]: int(r[1] or 0) for r in new_rows if r[0] is not None}
+
+    dates = set(negative_map) | set(new_map)
     return {
-        d: {"new": int(new or 0), "negative": int(neg or 0)}
-        for d, new, neg in rows
+        d: {"new": new_map.get(d, 0), "negative": negative_map.get(d, 0)}
+        for d in dates
     }
 
 
@@ -316,29 +476,27 @@ def stat_overview(
     )
 
     # 今日/昨日/累计流失：合并为一条条件聚合（原 3 条独立 SUM 扫描 → 1 条，
-    # 语义不变：total_loss 仍为全期求和、不设日期边界）
+    # 语义不变：total_loss 仍为全期求和、不设日期边界）。
+    # 「新增」不再读官方 new_contact_cnt（混入继承/分配）——today_new/yesterday_new
+    # 改由本地 wecom_customer_follow 按 add_way∈1..16 实时聚合（见 _new_contact_*）。
     agg_row = db.execute(
         _scoped_stat_stmt(scope).with_only_columns(
             func.coalesce(func.sum(case(
                 (WeComStatDaily.stat_date == today,
-                 WeComStatDaily.new_contact_cnt), else_=0)), 0),
-            func.coalesce(func.sum(case(
-                (WeComStatDaily.stat_date == today,
                  WeComStatDaily.negative_feedback_cnt), else_=0)), 0),
-            func.coalesce(func.sum(case(
-                (WeComStatDaily.stat_date == yesterday,
-                 WeComStatDaily.new_contact_cnt), else_=0)), 0),
             func.coalesce(func.sum(case(
                 (WeComStatDaily.stat_date == yesterday,
                  WeComStatDaily.negative_feedback_cnt), else_=0)), 0),
             func.coalesce(func.sum(WeComStatDaily.negative_feedback_cnt), 0),
         )
     ).one()
-    today_new = int(agg_row[0] or 0)
-    today_loss = int(agg_row[1] or 0)
-    yesterday_new = int(agg_row[2] or 0)
-    yesterday_loss = int(agg_row[3] or 0)
-    total_loss = int(agg_row[4] or 0)
+    today_loss = int(agg_row[0] or 0)
+    yesterday_loss = int(agg_row[1] or 0)
+    total_loss = int(agg_row[2] or 0)
+    # 真实新增（本地口径，排除继承/分配）
+    new_map = _new_contact_daily_local(db, scope, yesterday, today)
+    today_new = new_map.get(today, 0)
+    yesterday_new = new_map.get(yesterday, 0)
 
     start, _ = _date_range(days)
     series = _daily_series(db, scope, start, today)
@@ -469,47 +627,38 @@ def stat_store_loss(
         stmt = stmt.group_by(WeComStatDaily.store_dept_id)
         return stmt.with_only_columns(WeComStatDaily.store_dept_id, *metric_cols)
 
-    # 全期累计（行级+门店域注入）
+    # 全期累计（行级+门店域注入）——官方表只取流失；新增改走本地真实口径
+    # （_new_contact_store_local），官方 new_contact_cnt 混入继承/分配不可剔除
     total_rows = db.execute(
-        _store_group_stmt(None, [
-            func.sum(WeComStatDaily.new_contact_cnt),
-            func.sum(WeComStatDaily.negative_feedback_cnt),
-        ])
+        _store_group_stmt(None, [func.sum(WeComStatDaily.negative_feedback_cnt)])
     ).all()
     # 当日
     today_rows = db.execute(
-        _store_group_stmt(today, [
-            func.sum(WeComStatDaily.new_contact_cnt),
-            func.sum(WeComStatDaily.negative_feedback_cnt),
-        ])
+        _store_group_stmt(today, [func.sum(WeComStatDaily.negative_feedback_cnt)])
     ).all()
     # 昨日 / 前日（环比基数；企业微信行为统计次日才出数 → 页面以「昨日 vs 前日」
     # 作为当日可比口径，今日列在数据未出时显示待更新）
     yesterday_rows = db.execute(
-        _store_group_stmt(yesterday, [
-            func.sum(WeComStatDaily.new_contact_cnt),
-            func.sum(WeComStatDaily.negative_feedback_cnt),
-        ])
+        _store_group_stmt(yesterday, [func.sum(WeComStatDaily.negative_feedback_cnt)])
     ).all()
     prev_day = yesterday - timedelta(days=1)
     prev_rows = db.execute(
-        _store_group_stmt(prev_day, [
-            func.sum(WeComStatDaily.new_contact_cnt),
-            func.sum(WeComStatDaily.negative_feedback_cnt),
-        ])
+        _store_group_stmt(prev_day, [func.sum(WeComStatDaily.negative_feedback_cnt)])
     ).all()
     # 今日数据是否已出（判定口径见 _today_data_ready）
     today_data_ready = _today_data_ready(db, today)
 
     dept_ids = [r[0] for r in total_rows]
     name_map = _store_names(db, dept_ids)
-    total_loss_map = {r[0]: int(r[2] or 0) for r in total_rows}
-    today_new_map = {r[0]: int(r[1] or 0) for r in today_rows}
-    today_loss_map = {r[0]: int(r[2] or 0) for r in today_rows}
-    yesterday_new_map = {r[0]: int(r[1] or 0) for r in yesterday_rows}
-    yesterday_loss_map = {r[0]: int(r[2] or 0) for r in yesterday_rows}
-    prev_new_map = {r[0]: int(r[1] or 0) for r in prev_rows}
-    prev_loss_map = {r[0]: int(r[2] or 0) for r in prev_rows}
+    total_loss_map = {r[0]: int(r[1] or 0) for r in total_rows}
+    today_loss_map = {r[0]: int(r[1] or 0) for r in today_rows}
+    yesterday_loss_map = {r[0]: int(r[1] or 0) for r in yesterday_rows}
+    prev_loss_map = {r[0]: int(r[1] or 0) for r in prev_rows}
+    # 真实新增（本地 follow 表，add_way∈1..16）：今日/昨日/前日三次聚合，
+    # 走 idx_cf_add_time 覆盖扫描（实测毫秒级）；未归属门店的成员不计入任一门店
+    today_new_map = _new_contact_store_local(db, scope, today)
+    yesterday_new_map = _new_contact_store_local(db, scope, yesterday)
+    prev_new_map = _new_contact_store_local(db, scope, prev_day)
 
     items = [
         schemas.StoreLossItem(
@@ -619,7 +768,8 @@ def _store_daily_range(
             stmt = stmt.where(col.in_(visible_stores or {-1}))
         return stmt
 
-    # —— 成员行为表：全窗口逐日聚合 ——
+    # —— 成员行为表：全窗口逐日聚合（官方表只取流失/活跃列；
+    #    「新增」改本地真实口径 _new_contact_store_daily_local，见下方合并）——
     mem_rows = db.execute(
         _guard(
             _scoped_stat_stmt(scope).where(
@@ -629,7 +779,6 @@ def _store_daily_range(
         ).with_only_columns(
             WeComStatDaily.store_dept_id,
             WeComStatDaily.stat_date,
-            func.sum(WeComStatDaily.new_contact_cnt).label("new_contact"),
             func.sum(WeComStatDaily.negative_feedback_cnt).label("negative_feedback"),
             func.sum(WeComStatDaily.message_cnt).label("message_cnt"),
             func.sum(WeComStatDaily.chat_cnt).label("chat_cnt"),
@@ -639,12 +788,17 @@ def _store_daily_range(
     mem_daily: Dict[Tuple[Optional[int], date], Dict[str, int]] = {}
     for r in mem_rows:
         mem_daily.setdefault((r[0], r[1]), {}).update(
-            new_contact=int(r[2] or 0),
-            negative_feedback=int(r[3] or 0),
-            message_cnt=int(r[4] or 0),
-            chat_cnt=int(r[5] or 0),
-            active_members=int(r[6] or 0),
+            negative_feedback=int(r[2] or 0),
+            message_cnt=int(r[3] or 0),
+            chat_cnt=int(r[4] or 0),
+            active_members=int(r[5] or 0),
         )
+    # 本地真实新增（add_way∈1..16，排除继承/分配）按 (门店, 日) 并入；
+    # 窗口含 prev（环比基数需要）；未归属门店成员不计入任一门店
+    for (sid, d), cnt in _new_contact_store_daily_local(
+        db, scope, prev_start, end_date, store_dept_id
+    ).items():
+        mem_daily.setdefault((sid, d), {})["new_contact"] = cnt
     # 平均回复率：区间 AVG 需按周期切分，单独两条分组查询
     reply_map = {}
     for label, a, b in (("cur", start_date, end_date), ("prev", prev_start, prev_end)):
@@ -1107,22 +1261,28 @@ def stat_store_bench(
             ),
             WeComStatDaily.store_dept_id,
         )
+        # 官方表只取流失/活跃列；「新增」改本地真实口径（混入继承/分配不可剔除）
         rows = db.execute(stmt.with_only_columns(
             WeComStatDaily.store_dept_id,
-            func.sum(WeComStatDaily.new_contact_cnt),
             func.sum(WeComStatDaily.negative_feedback_cnt),
             func.sum(WeComStatDaily.chat_cnt),
             func.sum(WeComStatDaily.message_cnt),
             func.avg(WeComStatDaily.reply_percentage),
         ).group_by(WeComStatDaily.store_dept_id)).all()
-        return {
+        out: Dict[int, dict] = {
             r[0]: {
-                "new": int(r[1] or 0), "loss": int(r[2] or 0),
-                "chat": int(r[3] or 0), "message": int(r[4] or 0),
-                "reply": (round(float(r[5]), 2) if r[5] is not None else None),
+                "new": 0, "loss": int(r[1] or 0),
+                "chat": int(r[2] or 0), "message": int(r[3] or 0),
+                "reply": (round(float(r[4]), 2) if r[4] is not None else None),
             }
             for r in rows
         }
+        for sid, cnt in _new_contact_store_range_local(db, scope, a, b).items():
+            if sid in out:
+                out[sid]["new"] = cnt
+            else:
+                out[sid] = {"new": cnt, "loss": 0, "chat": 0, "message": 0, "reply": None}
+        return out
 
     # 全期流失按门店（无日期边界；覆盖索引零回表）
     loss_rows = db.execute(_store_guard(
@@ -1323,14 +1483,14 @@ def stat_store_daily(
             stmt = stmt.where(col.in_(visible_stores or {-1}))
         return stmt
 
-    # —— 客户维度：wecom_stat_daily 按 store 聚合（行级=可见成员）——
+    # —— 客户维度：wecom_stat_daily 按 store 聚合（行级=可见成员；
+    #    官方表只取流失/活跃列，「新增」改本地真实口径，见下方合并）——
     mem_rows = db.execute(
         _store_guard(
             _scoped_stat_stmt(scope).where(WeComStatDaily.stat_date == target),
             WeComStatDaily.store_dept_id,
         ).with_only_columns(
             WeComStatDaily.store_dept_id,
-            func.sum(WeComStatDaily.new_contact_cnt).label("new_contact"),
             func.sum(WeComStatDaily.negative_feedback_cnt).label("negative_feedback"),
             func.sum(WeComStatDaily.chat_cnt).label("chat_cnt"),
             func.sum(WeComStatDaily.message_cnt).label("message_cnt"),
@@ -1340,15 +1500,23 @@ def stat_store_daily(
     ).all()
     mem_map = {
         r[0]: {
-            "new_contact": int(r[1] or 0),
-            "negative_feedback": int(r[2] or 0),
-            "chat_cnt": int(r[3] or 0),
-            "message_cnt": int(r[4] or 0),
-            "reply_pct": (float(r[5]) if r[5] is not None else None),
-            "active_members": int(r[6] or 0),
+            "negative_feedback": int(r[1] or 0),
+            "chat_cnt": int(r[2] or 0),
+            "message_cnt": int(r[3] or 0),
+            "reply_pct": (float(r[4]) if r[4] is not None else None),
+            "active_members": int(r[5] or 0),
         }
         for r in mem_rows
     }
+    # 本地真实新增（add_way∈1..16，排除继承/分配）按门店并入
+    for sid, cnt in _new_contact_store_local(db, scope, target, store_dept_id).items():
+        if sid in mem_map:
+            mem_map[sid]["new_contact"] = cnt
+        else:
+            mem_map[sid] = {
+                "new_contact": cnt, "negative_feedback": 0, "chat_cnt": 0,
+                "message_cnt": 0, "reply_pct": None, "active_members": 0,
+            }
 
     # —— 群维度：wecom_group_stat_daily 按 store 聚合（行级=可见群主）——
     grp_stmt = _store_guard(
@@ -1378,7 +1546,8 @@ def stat_store_daily(
         for r in grp_rows
     }
 
-    # —— 近 N 日趋势：两表按 (store, stat_date) 聚合窗口 [target-(trend_days-1), target] ——
+    # —— 近 N 日趋势：两表按 (store, stat_date) 聚合窗口 [target-(trend_days-1), target]
+    #    （官方表只取流失/活跃列；「新增」改本地真实口径，见下方合并）——
     window_start = target - timedelta(days=trend_days - 1)
     mem_trend_rows = db.execute(
         _store_guard(
@@ -1389,7 +1558,6 @@ def stat_store_daily(
         ).with_only_columns(
             WeComStatDaily.store_dept_id,
             WeComStatDaily.stat_date,
-            func.sum(WeComStatDaily.new_contact_cnt).label("new_contact"),
             func.sum(WeComStatDaily.negative_feedback_cnt).label("negative_feedback"),
             func.sum(WeComStatDaily.message_cnt).label("message_cnt"),
             func.sum(case((WeComStatDaily.chat_cnt > 0, 1), else_=0)).label("active_members"),
@@ -1417,11 +1585,15 @@ def stat_store_daily(
     trend_map: Dict[Tuple[Optional[int], date], Dict[str, int]] = {}
     for r in mem_trend_rows:
         trend_map.setdefault((r[0], r[1]), {}).update(
-            new_contact=int(r[2] or 0),
-            negative_feedback=int(r[3] or 0),
-            msg_total=int(r[4] or 0),
-            active_members=int(r[5] or 0),
+            negative_feedback=int(r[2] or 0),
+            message_cnt=int(r[3] or 0),
+            active_members=int(r[4] or 0),
         )
+    # 本地真实新增（add_way∈1..16，排除继承/分配）按 (门店, 日) 并入
+    for (sid, d), cnt in _new_contact_store_daily_local(
+        db, scope, window_start, target, store_dept_id
+    ).items():
+        trend_map.setdefault((sid, d), {})["new_contact"] = cnt
     for r in grp_trend_rows:
         trend_map.setdefault((r[0], r[1]), {}).update(
             new_chat=int(r[2] or 0),
@@ -1539,49 +1711,88 @@ def stat_member_rank(
     effective_store = _group_store_guard(db, scope, store_dept_id)
     if effective_store is not None:
         base = base.where(WeComStatDaily.store_dept_id == effective_store)
-    total = db.execute(
-        select(func.count()).select_from(
-            select(WeComStatDaily.member_userid).where(
-                base.whereclause
-            ).distinct().subquery()
+    # —— 官方聚合（成员维度全量拉回；成员量级 ~2K，Python 端排序分页成本可忽略；
+    #    流失/活跃口径不变，「新增」改本地真实口径见下方并入）——
+    off_rows = db.execute(
+        base.group_by(WeComStatDaily.member_userid).with_only_columns(
+            WeComStatDaily.member_userid,
+            func.sum(WeComStatDaily.negative_feedback_cnt),
+            func.sum(WeComStatDaily.chat_cnt),
+            func.sum(WeComStatDaily.message_cnt),
+            func.avg(WeComStatDaily.reply_percentage),
+            func.avg(WeComStatDaily.avg_reply_time),
+            func.max(WeComStatDaily.store_dept_id),
         )
-    ).scalar() or 0
+    ).all()
+    agg: Dict[str, dict] = {}
+    for r in off_rows:
+        agg[r[0]] = {
+            "negative": int(r[1] or 0), "chat": int(r[2] or 0),
+            "message": int(r[3] or 0),
+            "reply": (float(r[4]) if r[4] is not None else None),
+            "reply_time": (float(r[5]) if r[5] is not None else None),
+            "store": r[6], "new": 0,
+        }
 
-    new_sum = func.sum(WeComStatDaily.new_contact_cnt)
-    neg_sum = func.sum(WeComStatDaily.negative_feedback_cnt)
-    reply_avg = func.avg(WeComStatDaily.reply_percentage)
-    stmt = base.group_by(WeComStatDaily.member_userid).with_only_columns(
-        WeComStatDaily.member_userid,
-        new_sum.label("new_contact_cnt"),
-        neg_sum.label("negative_feedback_cnt"),
-        func.sum(WeComStatDaily.chat_cnt).label("chat_cnt"),
-        func.sum(WeComStatDaily.message_cnt).label("message_cnt"),
-        reply_avg.label("reply_percentage"),
-        func.avg(WeComStatDaily.avg_reply_time).label("avg_reply_time"),
-        func.max(WeComStatDaily.store_dept_id).label("store_dept_id"),
-    )
-    # 任意口径 + 方向排序（R2）；tie-break member_userid.asc() 不变
-    _dir = (lambda c: c.asc()) if order_dir == "asc" else (lambda c: c.desc())
-    _rank_col = {
-        "new_contact": new_sum,
-        "negative_feedback": neg_sum,
-        "chat": func.sum(WeComStatDaily.chat_cnt),
-        "message": func.sum(WeComStatDaily.message_cnt),
-        "reply": reply_avg,
-        "reply_time": func.avg(WeComStatDaily.avg_reply_time),
-    }[order_by]
-    if order_by in ("reply", "reply_time"):
-        # MySQL 8 无 NULLS LAST：NULL 标记列（0=非空 / 1=NULL）恒 ASC 前置，双向 NULL 置尾；
-        # 原实现 asc 用 is_not(None) 会让 NULL 行布尔值=0 排最首（评审 P1 已修）
-        stmt = stmt.order_by(
-            _rank_col.is_(None), _dir(_rank_col), WeComStatDaily.member_userid.asc()
+    # —— 本地真实新增（add_way∈1..16，排除继承/分配）按成员并入 ——
+    # 门店下钻：成员收敛到该店；域外哨兵 -1 跳过本地（官方恒空 → 整体恒空）
+    if effective_store is None or effective_store != -1:
+        new_stmt = select(
+            WeComCustomerFollow.wecom_userid,
+            func.count(),
+        ).where(
+            WeComCustomerFollow.add_time >= datetime.combine(start, time.min),
+            WeComCustomerFollow.add_time < datetime.combine(end, time.min) + timedelta(days=1),
+            WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
         )
-    else:
-        stmt = stmt.order_by(_dir(_rank_col), WeComStatDaily.member_userid.asc())
-    rows = db.execute(stmt.offset((page - 1) * page_size).limit(page_size)).all()
+        if effective_store is not None:
+            m2s = _member_store_ids_cached(db)
+            mids = [mid for mid, ss in m2s.items() if effective_store in ss]
+            store_uids = list(db.execute(
+                select(WeComMember.wecom_userid).where(WeComMember.id.in_(mids or {-1}))
+            ).scalars())
+            new_stmt = new_stmt.where(
+                WeComCustomerFollow.wecom_userid.in_(store_uids or {"__none__"})
+            )
+        new_rows = db.execute(
+            apply_follow_member_scope(
+                new_stmt.group_by(WeComCustomerFollow.wecom_userid),
+                scope, WeComCustomerFollow.member_id,
+            )
+        ).all()
+        for uid, cnt in new_rows:
+            if uid in agg:
+                agg[uid]["new"] = int(cnt or 0)
+            else:
+                # 本地有新增但官方窗口内无统计行的成员也入榜（其余官方列记 0）
+                agg[uid] = {
+                    "negative": 0, "chat": 0, "message": 0, "reply": None,
+                    "reply_time": None, "store": None, "new": int(cnt or 0),
+                }
+
+    total = len(agg)
+
+    # —— Python 端排序（任意口径 + 方向；NULL 恒置尾；tie-break userid 升序不变）——
+    def _rank_val(d: dict):
+        return {
+            "new_contact": d["new"], "negative_feedback": d["negative"],
+            "chat": d["chat"], "message": d["message"],
+            "reply": d["reply"], "reply_time": d["reply_time"],
+        }[order_by]
+
+    all_rows = list(agg.items())
+    non_null = [x for x in all_rows if _rank_val(x[1]) is not None]
+    null_rows = [x for x in all_rows if _rank_val(x[1]) is None]
+    non_null.sort(key=lambda x: x[0])  # 先按 userid 升序，稳定排序保住 tie-break
+    non_null.sort(key=lambda x: _rank_val(x[1]), reverse=(order_dir == "desc"))
+    paged = non_null[(page - 1) * page_size : page * page_size]
+    if page * page_size > len(non_null) and null_rows:
+        ns = max(0, (page - 1) * page_size - len(non_null))
+        ne = page * page_size - len(non_null)
+        paged += null_rows[ns:ne]
 
     # 名称批量解析（防 N+1）：成员名 + 门店名（窗口内最近归属）
-    member_ids = [r[0] for r in rows]
+    member_ids = [uid for uid, _ in paged]
     name_map: Dict[str, str] = {}
     if member_ids:
         name_map = {
@@ -1592,21 +1803,23 @@ def stat_member_rank(
                 )
             ).all()
         }
-    dept_names = _store_names(db, [r[7] for r in rows])
+    dept_names = _store_names(
+        db, [d["store"] for _, d in paged if d["store"] is not None]
+    )
 
     items = [
         schemas.MemberRankItem(
-            member_userid=r[0],
-            member_name=name_map.get(r[0], ""),
-            store_name=dept_names.get(r[7], ""),
-            new_contact_cnt=int(r[1] or 0),
-            negative_feedback_cnt=int(r[2] or 0),
-            chat_cnt=int(r[3] or 0),
-            message_cnt=int(r[4] or 0),
-            reply_percentage=(round(float(r[5]), 2) if r[5] is not None else None),
-            avg_reply_time=(int(r[6]) if r[6] is not None else None),
+            member_userid=uid,
+            member_name=name_map.get(uid, ""),
+            store_name=dept_names.get(d["store"], ""),
+            new_contact_cnt=d["new"],
+            negative_feedback_cnt=d["negative"],
+            chat_cnt=d["chat"],
+            message_cnt=d["message"],
+            reply_percentage=(round(d["reply"], 2) if d["reply"] is not None else None),
+            avg_reply_time=(int(d["reply_time"]) if d["reply_time"] is not None else None),
         )
-        for r in rows
+        for uid, d in paged
     ]
     return schemas.MemberRankResponse(
         total=int(total), page=page, page_size=page_size, items=items
