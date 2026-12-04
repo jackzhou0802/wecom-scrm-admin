@@ -205,7 +205,7 @@
 
 ### 3.3 `GET /api/v1/wecom/alert-board/oper-types`
 
-返回 `OPER_TYPE_NAMES` 全量映射（13 种），前端缓存用于渲染中文名。
+返回 `OPER_TYPE_NAMES` 全量映射（企微 100178 官方 18 种），前端缓存用于渲染中文名。
 
 ### 3.4 处置
 

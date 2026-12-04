@@ -56,7 +56,8 @@ router = APIRouter(prefix="/api/v1/wecom/alert-board", tags=["预警看板"])
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
-# R3「全公司口径」哨兵（与 app/routers/oper_log.py / app.sync.member_oper_log 一致）
+# 「全公司口径」哨兵（规则 2 staff_del_customer_company 用；与 app/routers/oper_log.py
+# / app.sync.member_oper_log 一致。历史沿革：原 R3 已整体取消，哨兵值沿用）
 SENTINEL_COMPANY = "__company__"
 COMPANY_LABEL = "全公司"
 
@@ -1096,12 +1097,12 @@ def _build_moment_items(
 
 
 # ---------------------------------------------------------------------------
-# oper-types：13 种操作类型中文名映射（前端缓存，禁止再出现「类型 N」）
+# oper-types：18 种操作类型中文名映射（前端缓存，禁止再出现「类型 N」）
 # ---------------------------------------------------------------------------
 @router.get(
     "/oper-types",
     response_model=schemas.AlertBoardOperTypesResponse,
-    summary="操作类型码 → 中文名映射（13 种；alerted 标记是否会触发预警）",
+    summary="操作类型码 → 中文名映射（18 种；alerted 标记是否会触发预警）",
 )
 def get_alert_board_oper_types(
     login: LoginUser = Depends(require_perm(PERM_ALERT_READ)),

@@ -32,7 +32,8 @@
 """
 from typing import Dict, FrozenSet
 
-# code → 中文名（企微 100178 官方枚举；线上出现过的 13 种已 payload 实证）
+# code → 中文名（企微 100178 官方枚举，共 18 种；其中线上出现过的 13 种已 payload 实证，
+# 其余 5 种（3/12/13/15/22）按官方枚举补全、线上暂未出现）
 OPER_TYPE_NAMES: Dict[int, str] = {
     1: "添加外部联系人",
     2: "删除外部联系人",

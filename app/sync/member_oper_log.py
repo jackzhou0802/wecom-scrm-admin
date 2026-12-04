@@ -19,7 +19,7 @@
 - 接口约束（100178）：跨度 ≤7 天、回溯 ≤180 天、limit ≤400/页、限频 600 次/分钟
 - 任务计数（D2 §4.1）：total=拉取行数、success=upsert 行数、fail=失败片数，
   失败片记入 remark；状态 = fail>0 ? failed : success（重跑即可补齐）
-- op_type 枚举映射见 app/oper_types.py（契约第一节 13 种官方枚举），detail
+- op_type 枚举映射见 app/oper_types.py（企微 100178 官方 18 种枚举），detail
   的每个 item 均带 oper_type_name 中文名，不再出现「类型 N」
 """
 import asyncio
