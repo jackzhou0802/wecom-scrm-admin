@@ -5074,8 +5074,9 @@ async function loadStoreLoss(){
     var data = await api("GET", STAT_API + "/store-loss");
     var tb = $("tb-storeloss");
     var note = $("storeloss-note");
-    // 企业微信行为统计次日才出数：today_data_ready=false 时今日列显示「待更新」，
-    // 环比改用「昨日 vs 前日」（旧后端无该字段时按已出数处理）
+    // 企业微信行为统计次日才出数：today_data_ready=false 时「今日流失」列显示「待更新」，
+    // 环比改用「昨日 vs 前日」（旧后端无该字段时按已出数处理）。
+    // 「今日新增」为本地实时口径（2026-12-04 起），不受官方出数影响，直接展示。
     var ready = (data.today_data_ready === undefined) ? true : !!data.today_data_ready;
     var pend = '<span class="tag neutral">待更新</span>';
     if(!(data.items || []).length){
@@ -9034,8 +9035,8 @@ var METRIC_DOCS = {
     s: METRIC_SRC_STAT + METRIC_SRC_SCOPE,
     n: "企业微信只定义了单日公式，未定义多天如何聚合，接口也不返回分子分母，无法精确加权。本系统成员排行中的区间值是「成员日」数值的简单平均，可能与企业微信管理后台有差异；无聊天记录的成员显示「—」。" },
   "净增": { t: "净增",
-    d: "新增客户 − 窗口流失。",
-    s: METRIC_SRC_STAT + METRIC_SRC_SCOPE,
+    d: "新增客户 − 窗口流失。新增为本地口径（仅主动添加，交接/分配不计），流失为官方口径（客户删除/拉黑）。",
+    s: "新增=本地跟进关系表实时聚合；流失=" + METRIC_SRC_STAT + METRIC_SRC_SCOPE,
     w: "与页面所选统计窗口一致。" },
   "窗口流失": { t: "窗口流失",
     d: "统计窗口内的删除 / 拉黑次数合计。",

@@ -1381,14 +1381,18 @@ class StatOverviewResponse(BaseModel):
       成员添加只算 1 个）
     - follow_total：有效跟进关系数 = wecom_customer_follow 有效行数（客户 × 跟进成员，
       不去重；与企业微信「客户联系」统计按关系链计算的口径一致）
-    - today_new / today_loss：wecom_stat_daily 当日聚合（行级=可见成员）
-    - today_data_ready：今日数据是否已出。企业微信行为统计次日才出数——日内/次日
-      05:00 定时入库后，今日聚合恒为全 0，此时 today_* 不代表真实值，前端显示
-      「待更新」并改用昨日口径（全企业口径判定，不受可见域影响）
-    - yesterday_new / yesterday_loss：昨日聚合；mom_*_prev：昨日 vs 前日环比
+    - today_new / yesterday_new：本地真实新增口径（wecom_customer_follow，add_time 落在
+      当日/昨日且 add_way∈1..16 主动添加；2026-12-04 起官方 new_contact_cnt 因混入
+      继承/分配且不可剔除而不再用于展示）
+    - today_loss：wecom_stat_daily 当日聚合（行级=可见成员）
+    - today_data_ready：今日官方数据是否已出。企业微信行为统计次日才出数——日内/次日
+      05:00 定时入库后，今日聚合恒为全 0，此时 today_loss 不代表真实值，前端显示
+      「待更新」并改用昨日口径（全企业口径判定，不受可见域影响）。today_new 为本地
+      实时口径，不受该标记影响
+    - yesterday_loss：昨日官方聚合；mom_*_prev：昨日 vs 前日环比
     - today_new_local / today_new_sync_time / mom_new_local：今日新增的本地实时口径
-      （跟进关系 add_time 落在今日；企业微信次日才出今日数，卡片日内优先展示该值）。
-      流失无本地口径，仍只展示官方昨日值
+      （跟进关系 add_time 落在今日且 add_way∈1..16；企业微信次日才出今日数，卡片日内
+      优先展示该值）。流失无本地口径，仍只展示官方昨日值
     - total_loss：wecom_stat_daily 全期 negative_feedback_cnt 累计（本地持久化历史）
     """
 
@@ -1398,24 +1402,29 @@ class StatOverviewResponse(BaseModel):
         default=0,
         description="有效跟进关系数（客户×跟进成员，不去重；同企业微信客户统计关系链口径）",
     )
-    today_new: int = 0
+    today_new: int = Field(
+        default=0,
+        description="今日新增（本地口径：add_time 落在今日且 add_way∈1..16 的跟进关系行数）",
+    )
     today_loss: int = 0
     total_loss: int = 0
     today_data_ready: bool = Field(
         default=True,
-        description="今日数据是否已出（false=企业微信尚未出今日数，today_* 为未出数占位 0）",
+        description="今日官方数据是否已出（false=企业微信尚未出今日数，today_loss 为未出数占位 0；today_new 为本地口径不受影响）",
     )
     today_new_local: Optional[int] = Field(
         default=None,
-        description="今日新增（本地实时口径）：跟进关系 add_time 落在今日的行数，随客户增量每 4 小时刷新；None=未统计",
+        description="今日新增（本地实时口径）：跟进关系 add_time 落在今日且 add_way∈1..16（主动添加）的行数，随客户增量每 4 小时刷新；None=未统计",
     )
     today_new_sync_time: Optional[datetime] = Field(
         default=None, description="本地今日新增对应的最近一次成功客户增量同步结束时间"
     )
     mom_new_local: Optional[float] = Field(
-        default=None, description="本地今日新增较官方昨日新增的环比（%；今日为进行中）"
+        default=None, description="本地今日新增较昨日新增（本地口径）的环比（%；今日为进行中）"
     )
-    yesterday_new: int = 0
+    yesterday_new: int = Field(
+        default=0, description="昨日新增（本地口径：add_way∈1..16 主动添加）"
+    )
     yesterday_loss: int = 0
     mom_new_prev: Optional[float] = Field(default=None, description="昨日新增较前日环比（%）")
     mom_loss_prev: Optional[float] = Field(default=None, description="昨日流失较前日环比（%）")
@@ -1427,7 +1436,10 @@ class StatOverviewResponse(BaseModel):
 
 
 class TrendPoint(BaseModel):
-    """趋势序列单日点（新增 vs 删除/拉黑，含环比）。"""
+    """趋势序列单日点（新增 vs 删除/拉黑，含环比）。
+
+    new_contact_cnt 为本地口径（add_way∈1..16 主动添加），negative_feedback_cnt 为官方口径。
+    """
 
     stat_date: date
     new_contact_cnt: int = 0
@@ -1452,15 +1464,18 @@ class StoreLossItem(BaseModel):
 
     store_dept_id: int
     store_name: str = ""
-    today_new: int = 0
+    today_new: int = Field(
+        default=0, description="今日新增（本地口径：add_way∈1..16 主动添加；不依赖官方出数）"
+    )
     today_loss: int = 0
     total_loss: int = 0
     mom_loss: Optional[float] = Field(default=None, description="当日流失环比（%，今日 vs 昨日）")
-    # 2026-11-26 补充：企业微信行为统计次日才出数，日内 today_* 恒为 0，
+    # 2026-11-26 补充：企业微信行为统计次日才出数，日内 today_loss 恒为 0，
     # 页面以「昨日 vs 前日」作为当日可比口径；下列字段给出两天的原始值与环比。
-    yesterday_new: int = Field(default=0, description="昨日新增")
+    # 2026-12-04：新增三项（today/yesterday/prev_new）已切本地口径，交接/分配不计。
+    yesterday_new: int = Field(default=0, description="昨日新增（本地口径：add_way∈1..16）")
     yesterday_loss: int = Field(default=0, description="昨日流失")
-    prev_new: int = Field(default=0, description="前日新增（昨日的前一天）")
+    prev_new: int = Field(default=0, description="前日新增（本地口径：add_way∈1..16）")
     prev_loss: int = Field(default=0, description="前日流失")
     mom_loss_prev: Optional[float] = Field(default=None, description="昨日流失环比（%，昨日 vs 前日）")
     mom_new: Optional[float] = Field(default=None, description="当日新增环比（%，今日 vs 昨日）")
@@ -1471,7 +1486,7 @@ class StoreLossResponse(BaseModel):
     stat_date: date
     today_data_ready: bool = Field(
         default=True,
-        description="今日数据是否已出（企业微信次日更新；False 时 today_* 全为 0 不代表真实为 0）",
+        description="今日官方数据是否已出（企业微信次日更新；False 时 today_loss 为 0 不代表真实为 0；today_new 为本地口径不受影响）",
     )
     items: List[StoreLossItem]
 
@@ -1481,8 +1496,10 @@ class StoreBenchItem(BaseModel):
 
     store_dept_id: int
     store_name: str = ""
-    # 客户域（wecom_stat_daily 窗口合计）
-    new_contact_cnt: int = 0
+    # 客户域（新增=本地跟进关系表窗口合计；其余=wecom_stat_daily 窗口合计）
+    new_contact_cnt: int = Field(
+        default=0, description="窗口新增客户数（本地口径：add_way∈1..16 主动添加，交接/分配不计）"
+    )
     loss_cnt: int = 0
     net_cnt: int = Field(default=0, description="窗口净增 = 新增 - 流失")
     total_loss: int = Field(default=0, description="全期累计流失（无日期边界）")
@@ -1516,7 +1533,9 @@ class StoreDailyTrendPoint(BaseModel):
     """门店单日趋势点（近 N 日窗口，供前端迷你折线/环比徽章）。"""
 
     stat_date: date
-    new_contact: int = 0
+    new_contact: int = Field(
+        default=0, description="当日新增客户数（本地口径：add_way∈1..16 主动添加）"
+    )
     negative_feedback: int = 0
     msg_total: int = 0
     active_members: int = 0
@@ -1538,8 +1557,11 @@ class StoreDailyItem(BaseModel):
         default=None, description="门店本地部门 id（NULL=未归属门店，前端置底展示）"
     )
     store_name: str = ""
-    # —— 客户维度（wecom_stat_daily 当日聚合）——
-    new_contact: int = Field(default=0, description="当日新增客户数（关系链口径合计）")
+    # —— 客户维度（新增=本地跟进关系表聚合；其余=wecom_stat_daily 当日聚合）——
+    new_contact: int = Field(
+        default=0,
+        description="当日新增客户数（本地口径，关系链合计：add_way∈1..16 主动添加，交接/分配不计）",
+    )
     negative_feedback: int = Field(default=0, description="当日客户删除/拉黑次数合计")
     chat_cnt: int = Field(default=0, description="当日聊天总数合计")
     message_cnt: int = Field(default=0, description="当日消息总数合计")
@@ -1588,12 +1610,17 @@ class StoreDailyResponse(BaseModel):
 
 
 class MemberRankItem(BaseModel):
-    """成员排行行（按新增/流失/回复率排序）。"""
+    """成员排行行（按新增/流失/回复率排序）。
+
+    new_contact_cnt 为本地口径（add_way∈1..16 主动添加），其余指标为官方口径。
+    """
 
     member_userid: str
     member_name: str = ""
     store_name: str = ""
-    new_contact_cnt: int = 0
+    new_contact_cnt: int = Field(
+        default=0, description="新增客户数（本地口径：add_way∈1..16 主动添加，交接/分配不计）"
+    )
     negative_feedback_cnt: int = 0
     chat_cnt: int = 0
     message_cnt: int = 0
