@@ -182,11 +182,11 @@ def main():
         created = evaluate_alerts(db, stat_date=DAY1)
         print(f"  [i] 评估 stat_date={DAY1} 新生成 {created} 条")
 
-        rows = qa_execute(
+        rows = list(qa_execute(
             "SELECT r.rule_name, rec.dimension_key, rec.hit_value, rec.hit_date "
             "FROM wecom_alert_record rec JOIN wecom_alert_rule r "
             "ON r.id = rec.alert_rule_id ORDER BY r.id, rec.dimension_key",
-            (), db_url=os.environ["DATABASE_URL"], commit=False)
+            (), db_url=os.environ["DATABASE_URL"], commit=False))
         by_rule: dict = {}
         for rule_name, dim_key, hit_value, hit_date in rows:
             by_rule.setdefault(rule_name, {})[str(dim_key)] = int(hit_value)
