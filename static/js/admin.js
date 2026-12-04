@@ -159,6 +159,9 @@ async function api(method, url, body){
    壳：菜单与多 Tab 页签
    ================================================================ */
 var MODULES = {
+  alertwall: { name: "预警大屏", subs: [
+    { page: "alertscreen", name: "风险总览大屏", perm: "wecom:alert:read" }
+  ]},
   cust: { name: "客户管理", subs: [
     { page: "cust", name: "客户列表", perm: "wecom:customer:read" },
     { page: "groups", name: "客户群管理", perm: "wecom:group:read" },
@@ -295,7 +298,7 @@ function loadTabs(){   /* 登录后恢复会话内页签；逐签校验权限，
 }
 
 /* ---------- D1 方案二：单栏手风琴侧栏（208px 石墨，单组展开） ---------- */
-var MOD_ICONS = { cust:"i-user", msg:"i-send", stat:"i-chart", operlog:"i-doc", transfer:"i-doc", org:"i-org", sys:"i-gear" };
+var MOD_ICONS = { alertwall:"i-screen", cust:"i-user", msg:"i-send", stat:"i-chart", operlog:"i-doc", transfer:"i-doc", org:"i-org", sys:"i-gear" };
 var snOpenMod = null;   // 当前展开的模块 key
 
 function renderSidenav(){
@@ -485,6 +488,7 @@ function onPageShown(page){
   if(page === "momentdaily"){ loadMomentDaily(); }  /* feat/moment-store-daily：朋友圈门店日报 */
   if(page && String(page).indexOf("store-") === 0){ loadStoreDetail(parseInt(String(page).slice(6), 10)); }
   if(page === "alertboard"){ loadAlertBoard(); }  /* feat/alert-board-v2：统一预警看板（逻辑见 alert-board.js） */
+  if(page === "alertscreen"){ loadAlertBoard(); abEnterScreen(); }  /* feat/alert-board-screen：预警大屏独立页（进页即全屏） */
   if(page === "alert"){ loadAlertCenter(); }
   if(page === "operlog"){ loadOperLogBoard(); }  /* N1 M2：成员操作日志看板 */
   if(page === "operalert"){ loadOperAlertCenter(); }  /* P1 轻量操作预警独立页 */

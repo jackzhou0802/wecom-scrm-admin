@@ -68,13 +68,23 @@ async function loadAlertBoard(){
   if(!box || !sum) return;
   sum.innerHTML = "";
   box.innerHTML = '<div class="ab-empty">加载中…</div>';
+  /* 大屏页面（#page-alertscreen）若存在，同步清空其容器，避免旧数据残留 */
+  var asSum = $("as-summary"), asCards = $("as-cards"), asDist = $("as-dist");
+  if(asSum) asSum.innerHTML = '<div class="ab-empty">加载中…</div>';
+  if(asCards) asCards.innerHTML = '<div class="ab-empty">加载中…</div>';
+  if(asDist) asDist.innerHTML = '<div class="ab-empty">加载中…</div>';
   var url = AB_API + "/cards?include_history=" + (abState.includeHistory ? "true" : "false");
   try{
     var data = await api("GET", url);
     abState.cards = data.cards || [];
     abState.summary = data.summary || {};
+    /* 渲染预警看板（默认容器） */
     abRenderSummary(abState.summary);
     abRenderCards(abState.cards);
+    /* 大屏页面若存在，同步渲染（同一份数据，零额外请求） */
+    if(asSum) abRenderSummary(abState.summary, "as-summary");
+    if(asCards) abRenderCards(abState.cards, "as-cards");
+    if(asDist) abRenderDist(abState.cards, "as-dist");
   }catch(e){
     /* 接口未发布（404）或异常时给友好错误态，不造数据、不改契约 */
     sum.innerHTML = "";
@@ -85,12 +95,16 @@ async function loadAlertBoard(){
       + '</div>';
     var rb = $("ab-retry");
     if(rb) rb.onclick = function(){ loadAlertBoard(); };
+    if(asSum) asSum.innerHTML = "";
+    if(asCards) asCards.innerHTML = box.innerHTML;
+    if(asDist) asDist.innerHTML = "";
   }
 }
 
-/* 顶部汇总条：6 个小 KPI（复用 .kpi / .kpi-label / .kpi-num / .kpi-sub） */
-function abRenderSummary(s){
-  var el = $("ab-summary");
+/* 顶部汇总条：6 个小 KPI（复用 .kpi / .kpi-label / .kpi-num / .kpi-sub）
+   targetId 可选：默认渲染到预警看板 #ab-summary，大屏页面传入 #as-summary */
+function abRenderSummary(s, targetId){
+  var el = $(targetId || "ab-summary");
   if(!el) return;
   s = s || {};
   var items = [
@@ -130,8 +144,8 @@ function abGroupCards(cards){
   return groups;
 }
 
-function abRenderCards(cards){
-  var box = $("ab-cards");
+function abRenderCards(cards, targetId){
+  var box = $(targetId || "ab-cards");
   if(!box) return;
   if(!cards.length){
     box.innerHTML = '<div class="ab-empty">暂无预警规则数据</div>';
@@ -148,6 +162,40 @@ function abRenderCards(cards){
   }).join("");
   box.innerHTML = html;
   abBindCardEvents(box);
+}
+
+/* 规则命中分布：横向条形图（9 类规则待处置数降序），复用 abState.cards，零额外请求
+   用于大屏「预警风险数据汇总」；targetId 默认渲染到 #as-dist */
+function abRenderDist(cards, targetId){
+  var el = $(targetId || "as-dist");
+  if(!el) return;
+  if(!cards || !cards.length){
+    el.innerHTML = '<div class="ab-empty">暂无预警规则数据</div>';
+    return;
+  }
+  /* 按待处置数降序排列（含 0 的规则也展示，置灰），取待处置 + 已认领合计作条形宽度基准 */
+  var list = cards.slice().sort(function(a, b){ return (b.pending_count || 0) - (a.pending_count || 0); });
+  var max = 0;
+  list.forEach(function(c){ var t = (c.pending_count || 0) + (c.claimed_count || 0); if(t > max) max = t; });
+  if(max <= 0) max = 1;
+  var html = '<div class="as-dist">' + list.map(function(c){
+    var pending = c.pending_count || 0;
+    var claimed = c.claimed_count || 0;
+    var total = pending + claimed;
+    var lv = abLvClass(c.level);
+    var w = Math.max(2, Math.round(total / max * 100));
+    return '<div class="as-dist-row' + (pending <= 0 ? ' as-dist-zero' : '') + '" data-ab-card="' + esc(c.rule_key) + '" role="button" tabindex="0">'
+      + '<div class="as-dist-name" title="' + esc(c.rule_name) + '">' + esc(c.rule_name) + '</div>'
+      + '<div class="as-dist-track"><div class="as-dist-fill as-dist-fill-' + lv + '" style="width:' + w + '%"></div></div>'
+      + '<div class="as-dist-val">' + (total > 0 ? esc(fmtNum(total)) : "—") + '</div>'
+      + '</div>';
+  }).join("") + '</div>';
+  el.innerHTML = html;
+  /* 点击分布行 → 打开对应规则明细弹层（复用现有 abOpenModal） */
+  el.onclick = function(e){
+    var row = abClosestAttr(e.target, "data-ab-card");
+    if(row) abOpenModal(row.getAttribute("data-ab-card"));
+  };
 }
 
 /* 单张卡片：左侧级别色条 + 级别徽标（双编码）+ 规则名/维度/阈值 + 大号待处置数 + hover 浮出操作 */
@@ -404,6 +452,99 @@ function abDrillMoments(p){
 }
 
 /* ================================================================
+   4b. 大屏模式（形态切换，非第二份实现）
+   - 复用同一份 #ab-summary / #ab-cards DOM 与 loadAlertBoard / abRenderCards 数据逻辑
+   - 进入：请求浏览器全屏（降级为页面内全屏）+ body 加 ab-screen-open class + 启动时钟
+   - 退出：退出全屏 + 移除 class + 停时钟；「含历史积压」开关状态与浅色后台共用 abState
+   ================================================================ */
+var abScreen = {
+  active: false,          /* 是否处于大屏模式 */
+  clockTimer: null        /* 时钟定时器 */
+};
+
+/* 探测 Fullscreen API（含 webkit 前缀） */
+function abFsRequest(el){
+  if(el.requestFullscreen) return el.requestFullscreen();
+  if(el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
+  return null;
+}
+function abFsExit(){
+  if(document.exitFullscreen) return document.exitFullscreen();
+  if(document.webkitExitFullscreen) return document.webkitExitFullscreen();
+  return null;
+}
+function abFsElement(){
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+/* 大屏时钟：HH:MM:SS + 日期星期，每秒刷新 */
+function abScreenStartClock(){
+  abScreenStopClock();
+  function pad(n){ return n < 10 ? "0" + n : "" + n; }
+  function tick(){
+    var t = $("ab-screen-clock-t"), d = $("ab-screen-clock-d");
+    if(!t) return;
+    var now = new Date();
+    t.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
+    if(d){
+      var wk = ["日","一","二","三","四","五","六"][now.getDay()];
+      d.textContent = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " 星期" + wk;
+    }
+  }
+  tick();
+  abScreen.clockTimer = setInterval(tick, 1000);
+}
+function abScreenStopClock(){
+  if(abScreen.clockTimer){ clearInterval(abScreen.clockTimer); abScreen.clockTimer = null; }
+}
+
+/* 大屏内「含历史积压」按钮文案与浅色后台按钮同步（共用 abState.includeHistory） */
+function abScreenSyncHistory(){
+  var barBtn = $("ab-screen-history"), pageBtn = $("ab-history");
+  if(barBtn) barBtn.textContent = abState.includeHistory ? "仅看近 30 天" : "含历史积压";
+  if(barBtn) barBtn.classList.toggle("active", abState.includeHistory);
+  if(pageBtn) pageBtn.textContent = abState.includeHistory ? "仅看近 30 天" : "含历史积压";
+}
+
+function abEnterScreen(){
+  if(abScreen.active) return;
+  document.body.classList.add("ab-screen-open");
+  abScreen.active = true;
+  abScreenSyncHistory();
+  abScreenStartClock();
+  /* 请求浏览器全屏；不支持或被拒绝时降级为「页面内全屏」（body.ab-screen-open 已铺满视口） */
+  var host = document.documentElement;
+  try{
+    var p = abFsRequest(host);
+    if(p && p.catch) p.catch(function(){ /* 被拒绝，保持页面内全屏 */ });
+  }catch(e){ /* 忽略，保持页面内全屏 */ }
+}
+
+function abExitScreen(){
+  if(!abScreen.active) return;
+  document.body.classList.remove("ab-screen-open");
+  abScreen.active = false;
+  abScreenStopClock();
+  /* 若确实进入了浏览器全屏，退出之（页面内全屏时 abFsElement 为空，直接跳过） */
+  try{
+    if(abFsElement()){ var p = abFsExit(); if(p && p.catch) p.catch(function(){}); }
+  }catch(e){ /* 忽略 */ }
+  /* 退出大屏后返回预警看板（浅色后台）；openTab 若不可用则仅退出全屏 */
+  if(typeof openTab === "function") openTab("alertboard");
+}
+
+/* 监听浏览器原生全屏退出（用户按 Esc），同步退出大屏形态 */
+function abScreenBindFsChange(){
+  function onFsChange(){
+    if(!abScreen.active) return;
+    /* 浏览器已退出全屏（Esc），同步关闭大屏形态（页面内全屏降级则不受此影响，因为没有真正的 fullscreen） */
+    if(!abFsElement()) abExitScreen();
+  }
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("webkitfullscreenchange", onFsChange);
+}
+
+/* ================================================================
    4. 事件注册（不改 admin.js 初始化流程）
    ================================================================ */
 function abInit(){
@@ -415,6 +556,24 @@ function abInit(){
     hi.textContent = abState.includeHistory ? "仅看近 30 天" : "含历史积压";
     loadAlertBoard();
   };
+
+  /* ---- 大屏模式事件 ---- */
+  var sb = $("ab-screen-btn");
+  if(sb) sb.onclick = function(){
+    /* 预警看板「大屏模式」→ 跳转到独立大屏页面（进入即全屏） */
+    if(typeof openTab === "function") openTab("alertscreen");
+  };
+  var se = $("ab-screen-exit");
+  if(se) se.onclick = function(){ abExitScreen(); };
+  var shr = $("ab-screen-refresh");
+  if(shr) shr.onclick = function(){ loadAlertBoard(); };
+  var shi = $("ab-screen-history");
+  if(shi) shi.onclick = function(){
+    abState.includeHistory = !abState.includeHistory;
+    abScreenSyncHistory();
+    loadAlertBoard();
+  };
+  abScreenBindFsChange();
   var modal = $("ab-modal");
   if(modal){
     /* 点击遮罩关闭（点在遮罩本身而非对话框内） */

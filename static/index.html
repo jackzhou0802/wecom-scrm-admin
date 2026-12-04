@@ -27,6 +27,7 @@
   <symbol id="i-org" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
   <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 21v-6h6v6"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
   <symbol id="i-ok" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
@@ -1000,6 +1001,7 @@
             <div class="card-actions">
               <button class="btn" id="ab-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
               <button class="btn" id="ab-history" title="默认只统计近 30 天；开启后含操作预警历史积压">含历史积压</button>
+              <button class="btn" id="ab-screen-btn" title="进入预警大屏（投屏/值守）"><svg class="ico"><use href="#i-fullscreen"/></svg>大屏模式</button>
             </div>
           </div>
           <div id="ab-summary"></div>
@@ -1030,6 +1032,42 @@
                 <span id="ab-m-cur">1 / 1</span>
                 <button class="pg-btn" id="ab-m-next">›</button>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 预警大屏（feat/alert-board-screen，独立一级菜单·风险总览大屏） ==================== -->
+      <section class="page as-screen" id="page-alertscreen">
+        <!-- 大屏顶栏：品牌 + 实时时钟 + 含历史积压 + 刷新 + 退出大屏 -->
+        <div class="ab-screen-bar" id="ab-screen-bar">
+          <div class="ab-screen-brand">
+            <span class="ab-screen-logo">预</span>
+            <span class="ab-screen-ttl">预警大屏<span class="ab-screen-sub">ALERT RISK SCREEN</span></span>
+          </div>
+          <div class="ab-screen-clock">
+            <div class="ab-screen-clock-t" id="ab-screen-clock-t">--:--:--</div>
+            <div class="ab-screen-clock-d" id="ab-screen-clock-d"></div>
+          </div>
+          <div class="ab-screen-actions">
+            <button class="btn" id="ab-screen-history" title="默认只统计近 30 天；开启后含操作预警历史积压">含历史积压</button>
+            <button class="btn" id="ab-screen-refresh" title="拉取最新卡片数据"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            <button class="btn ab-screen-exit" id="ab-screen-exit" title="退出大屏，返回浅色后台"><svg class="ico"><use href="#i-close"/></svg>退出大屏</button>
+          </div>
+        </div>
+
+        <!-- 汇总 KPI -->
+        <div id="as-summary"></div>
+
+        <!-- 主体：左侧卡片墙（三域三列）+ 右侧规则命中分布 -->
+        <div class="as-main">
+          <div class="as-left" id="as-cards"><div class="ab-empty">加载中…</div></div>
+          <div class="as-right">
+            <div class="as-panel">
+              <div class="as-panel-hd">
+                <div class="as-panel-title">规则命中分布<small>待处置 + 已认领 · 按风险集中度降序</small></div>
+              </div>
+              <div id="as-dist"><div class="ab-empty">加载中…</div></div>
             </div>
           </div>
         </div>
