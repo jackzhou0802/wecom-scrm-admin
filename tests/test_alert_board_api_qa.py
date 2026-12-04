@@ -115,10 +115,11 @@ def seed():
     # ---- moment（朋友圈预警）----
     def _mo(rule_code, rule_name, store_id, store_name, alert_date, hit, base,
             detail_text, status=0):
+        # moment_task_id NOT NULL → 门店级规则用哨兵 0（与 moment_alerts 一致）
         _ex("INSERT INTO wecom_moment_alert (rule_code,rule_name,alert_date,"
             "store_dept_id,store_name,moment_task_id,task_name,hit_value,baseline_value,"
             "detail,status,creator,create_time,updater,update_time,deleted)"
-            " VALUES (?,?,?,?,?,NULL,'',?,?,?,?,'admin',?,'admin',?,0)",
+            " VALUES (?,?,?,?,?,0,'',?,?,?,?,'admin',?,'admin',?,0)",
             (rule_code, rule_name, alert_date, store_id, store_name, hit, base,
              detail_text, status, NOW, NOW))
 
