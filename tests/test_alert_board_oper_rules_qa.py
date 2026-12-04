@@ -325,8 +325,8 @@ def main():
         items = d_real.get("items") or []
         types = {int(it.get("oper_type", -1)) for it in items} if items else set()
         names = {it.get("oper_type_name") for it in items} if items else set()
-        check("B10 detail.items 只含 oper_type=2 且带中文名「删除客户」",
-              types == {2} and names == {"删除客户"},
+        check("B10 detail.items 只含 oper_type=2 且带中文名「删除外部联系人」（payload 实证校正）",
+              types == {2} and names == {"删除外部联系人"},
               f"types={types} names={names}")
 
         # B12 detail 含三字段

@@ -15,7 +15,7 @@
   C9 /records alertcenter detail_text 含「操作日志 N − 交接 M = 真实 K」
   C10 /records status 过滤生效（pending/claimed/resolved/ignored/all）
   C11 /records 分页正确
-  C12 /oper-types 返回 13 种类型且 alerted 仅 2/4/21
+  C12 /oper-types 返回 18 种类型且 alerted 仅 2/4/21
   C13 处置后卡片数字实时减（pending → resolved 后不再计数）
 
 运行（QA MySQL）：
@@ -332,14 +332,17 @@ def main():
         oitems = od.get("items") or []
         codes = {int(i["code"]) for i in oitems}
         alerted = {int(i["code"]) for i in oitems if i.get("alerted")}
-        check("C12b 返回 13 种操作类型", len(oitems) == 13 and codes >= {1, 2, 4, 21, 22},
+        check("C12b 返回 18 种操作类型（企微 100178 官方枚举全量）",
+              len(oitems) == 18 and codes >= {1, 2, 4, 21, 22},
               f"count={len(oitems)} codes={sorted(codes)}")
         check("C12c alerted 仅 2/4/21 为 true",
               alerted == {2, 4, 21}, f"alerted={sorted(alerted)}")
         names = {int(i["code"]): i.get("name") for i in oitems}
-        check("C12d 中文名正确（2=删除客户 / 4=新设备登录 / 21=锁定设备）",
-              names.get(2) == "删除客户" and names.get(4) == "新设备登录"
-              and names.get(21) == "锁定设备", f"{names}")
+        check("C12d 中文名正确（payload 实证校正：2=删除外部联系人 / 5=更换手机号 / "
+              "9=封禁登录 / 11=修改昵称 / 21=锁定设备）",
+              names.get(2) == "删除外部联系人" and names.get(4) == "新设备登录"
+              and names.get(5) == "更换手机号" and names.get(9) == "封禁登录"
+              and names.get(11) == "修改昵称" and names.get(21) == "锁定设备", f"{names}")
 
     # ---------- C13 处置后不再计数 ----------
     _ex = lambda sql, p=(): qa_execute(sql, p, db_url=os.environ["DATABASE_URL"])
