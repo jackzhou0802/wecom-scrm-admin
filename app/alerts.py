@@ -21,9 +21,11 @@
   * metric=negative_feedback 仍走官方 wecom_stat_daily（客户删除/拉黑，官方口径不含交接）
     —— 契约规则 3「客户拉黑/删除成员 · 单门店」（rule_key=customer_block_store，
     level=high，阈值 >50）即 metric=negative_feedback + dimension=store：
-    按 `wecom_stat_daily.store_dept_id` 聚合 `negative_feedback_cnt`（store_dept_id
-    IS NOT NULL，HO=0 亦保留为一桶），**不做交接剔除**（契约第二节实证：官方流失
-    基本不含交接）。阈值/比较方向全部来自 wecom_alert_rule 表，本模块不硬编码。
+    按 `wecom_stat_daily.store_dept_id` 聚合 `negative_feedback_cnt`（该表是**成员粒度**，
+    门店口径须 SUM 后比阈值；`store_dept_id IS NOT NULL AND != 0`——HO 哨兵不是门店，
+    其流失量不并入任一门店、也不单独作为一桶报警，见 _evaluate 内注释），
+    **不做交接剔除**（契约第二节实证：官方流失基本不含交接）。
+    阈值/比较方向全部来自 wecom_alert_rule 表，本模块不硬编码。
 - 命中（threshold compare 聚合值）→ 生成预警记录
 - **同规则同周期去重**：(alert_rule_id, hit_date, dimension_key) 唯一约束 +
   先查后插双保险——同一 hit_date 内多次评估只生成一条（不重复推送）；
