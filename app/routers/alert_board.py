@@ -24,6 +24,7 @@
 """
 import json
 import logging
+import os
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -96,10 +97,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 10,
         "compare": ">",
         "threshold_text": "> 10 个",
+        "env_key": "SCRM_OPERLOG_ALERT_DEL_MEMBER_DAILY",
+        "threshold_text_tpl": "{cmp} {t} 个",
         "level": "high",
         "source": "alertcenter",
         "rule_code": "R_DEL_MEMBER",
         "description": "员工单日主动删除客户超过 10 个（已剔除离职继承/管理员分配导致的交接）",
+        "description_tpl": "员工单日主动删除客户超过 {t} 个（已剔除离职继承/管理员分配导致的交接）",
         "drill_page": "operlog",
         "drill_params": {"rule_code": "R_DEL_MEMBER"},
     },
@@ -112,10 +116,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 50,
         "compare": ">",
         "threshold_text": "> 50 个",
+        "env_key": "SCRM_OPERLOG_ALERT_DEL_COMPANY_DAILY",
+        "threshold_text_tpl": "{cmp} {t} 个",
         "level": "high",
         "source": "alertcenter",
         "rule_code": "R_DEL_COMPANY",
         "description": "全公司单日主动删除客户超过 50 个（已剔除离职继承/管理员分配导致的交接）",
+        "description_tpl": "全公司单日主动删除客户超过 {t} 个（已剔除离职继承/管理员分配导致的交接）",
         "drill_page": "operlog",
         "drill_params": {"rule_code": "R_DEL_COMPANY"},
     },
@@ -128,10 +135,12 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 50,
         "compare": ">",
         "threshold_text": "> 50 个",
+        "threshold_text_tpl": "{cmp} {t} 个",
         "level": "high",
         "source": "w8",
         "rule_code": None,
         "description": "门店单日客户拉黑/删除成员超过 50 个（官方 negative_feedback 口径，不做交接剔除）",
+        "description_tpl": "门店单日客户拉黑/删除成员超过 {t} 个（官方 negative_feedback 口径，不做交接剔除）",
         "drill_page": "stats",
         # 卡片为聚合结果，无单一门店；前端点开明细行时用该行 store_dept_id 覆盖
         "drill_params": {"store_dept_id": None},
@@ -145,10 +154,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 3,
         "compare": ">",
         "threshold_text": "> 3 次",
+        "env_key": "SCRM_OPERLOG_ALERT_NEW_DEVICE_DAILY",
+        "threshold_text_tpl": "{cmp} {t} 次",
         "level": "low",
         "source": "alertcenter",
         "rule_code": "R_NEW_DEVICE",
         "description": "员工单日新设备登录超过 3 次",
+        "description_tpl": "员工单日新设备登录超过 {t} 次",
         "drill_page": "operlog",
         "drill_params": {"rule_code": "R_NEW_DEVICE"},
     },
@@ -161,10 +173,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 10,
         "compare": ">",
         "threshold_text": "> 10 人",
+        "env_key": "SCRM_OPERLOG_ALERT_DEVICE_LOCK_USERS",
+        "threshold_text_tpl": "{cmp} {t} 人",
         "level": "low",
         "source": "alertcenter",
         "rule_code": "R_DEVICE_LOCK",
         "description": "单日锁定设备涉及员工超过 10 人（命中值 = 去重成员数）",
+        "description_tpl": "单日锁定设备涉及员工超过 {t} 人（命中值 = 去重成员数）",
         "drill_page": "operlog",
         "drill_params": {"rule_code": "R_DEVICE_LOCK"},
     },
@@ -177,10 +192,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 80,
         "compare": "<",
         "threshold_text": "< 80%",
+        "moment_const": "PUBLISH_RATE_LIMIT",
+        "threshold_text_tpl": "{cmp} {t}%",
         "level": "mid",
         "source": "moment",
         "rule_code": "deliver_rate_low",
         "description": "门店企业朋友圈送达率低于 80%",
+        "description_tpl": "门店企业朋友圈送达率低于 {t}%",
         "drill_page": "moments",
         "drill_params": {"rule_code": "deliver_rate_low"},
     },
@@ -193,10 +211,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 40,
         "compare": "<=",
         "threshold_text": "≤ 均值 40%",
+        "moment_const": "REACH_DROP_RATIO",
+        "threshold_text_tpl": "≤ 均值 {t}%",
         "level": "mid",
         "source": "moment",
         "rule_code": "reach_drop",
         "description": "门店当日触达 ≤ 前 7 个有数据日均值的 40%，且当日有企业任务",
+        "description_tpl": "门店当日触达 ≤ 前 {base_days} 个有数据日均值的 {t}%，且当日有企业任务",
         "drill_page": "moments",
         "drill_params": {"rule_code": "reach_drop"},
     },
@@ -209,10 +230,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 400,
         "compare": ">=",
         "threshold_text": "≥ 均值 400%",
+        "moment_const": "REACH_SPIKE_RATIO",
+        "threshold_text_tpl": "≥ 均值 {t}%",
         "level": "low",
         "source": "moment",
         "rule_code": "reach_spike",
         "description": "门店当日触达 ≥ 前 7 个有数据日均值的 400%，且基准 ≥ 1000",
+        "description_tpl": "门店当日触达 ≥ 前 {base_days} 个有数据日均值的 {t}%，且基准 ≥ {spike_baseline}",
         "drill_page": "moments",
         "drill_params": {"rule_code": "reach_spike"},
     },
@@ -225,10 +249,13 @@ RULE_DEFS: List[Dict[str, Any]] = [
         "threshold": 3,
         "compare": ">",
         "threshold_text": "> 3 天",
+        "moment_const": "NO_PUBLISH_DAYS",
+        "threshold_text_tpl": "{cmp} {t} 天",
         "level": "mid",
         "source": "moment",
         "rule_code": "no_publish",
         "description": "门店连续超过 3 天无企业朋友圈任务",
+        "description_tpl": "门店连续超过 {t} 天无企业朋友圈任务",
         "drill_page": "moments",
         "drill_params": {"rule_code": "no_publish"},
     },
@@ -305,6 +332,107 @@ def _window_start(include_history: bool) -> Optional[date]:
 def _yesterday() -> date:
     """预警数据是 T-1：today_new 以「昨天」为口径。"""
     return date.today() - timedelta(days=1)
+
+
+# ---------------------------------------------------------------------------
+# 阈值 / 文案的真实来源解析（2026-12-04 修复「展示与判定脱钩」）
+# ---------------------------------------------------------------------------
+# 背景：RULE_DEFS 里的 threshold / threshold_text / description 原为硬编码常量，
+# 与实际判定来源脱钩——运维改阈值后卡片仍显示旧值，运营据此判断必然出错。
+# 真实判定来源按 source 分三类：
+#   alertcenter → env SCRM_OPERLOG_ALERT_*（与 app.sync.member_oper_log._threshold 同口径）
+#   w8          → wecom_alert_rule 表（当前启用规则的 threshold / compare）
+#   moment      → app.moment_alerts 模块级常量（import 时已读 env）
+# 任何解析异常一律回退 RULE_DEFS 静态值：**看板不得因阈值解析失败而 500**。
+def _env_int(env_key: Optional[str], default: int) -> int:
+    """读阈值 env（与 app.routers.oper_log._alert_threshold 同口径）。"""
+    if not env_key:
+        return default
+    raw = os.environ.get(env_key)
+    if not raw:
+        return default
+    try:
+        return max(1, int(str(raw).strip()))
+    except (TypeError, ValueError):
+        return default
+
+
+def _fmt_tpl(tpl: str, **kw: Any) -> str:
+    """模板格式化；模板本身写坏时原样返回，绝不抛异常。"""
+    try:
+        return tpl.format(**kw)
+    except (KeyError, IndexError, ValueError):
+        return tpl
+
+
+def _resolve_rule_meta(db: Session, rule: Dict[str, Any]) -> Dict[str, Any]:
+    """返回 rule 的副本，threshold / compare / threshold_text / description 换成真实来源值。
+
+    调用方：cards（卡片墙）与 records（明细兜底阈值）。records 的明细行还会优先
+    取记录自身的 rule_snapshot / detail.threshold（命中时快照），本函数只提供兜底。
+    """
+    out = dict(rule)
+    src = rule.get("source")
+    threshold = rule["threshold"]
+    compare = rule["compare"]
+    extra: Dict[str, Any] = {}
+    try:
+        if src == "alertcenter":
+            threshold = _env_int(rule.get("env_key"), threshold)
+        elif src == "w8":
+            # 与 _fetch_w8_rows 的规则子查询同口径（status=1 + deleted=0），
+            # 保证「卡片阈值」与「卡片统计的记录」来自同一批规则。
+            row = db.execute(
+                select(WeComAlertRule.threshold, WeComAlertRule.compare)
+                .where(
+                    WeComAlertRule.metric == W8_METRIC,
+                    WeComAlertRule.dimension == W8_DIMENSION,
+                    WeComAlertRule.status == 1,
+                    WeComAlertRule.deleted == 0,
+                )
+                .order_by(WeComAlertRule.id.asc())
+                .limit(1)
+            ).first()
+            if row is not None:
+                n = _int_or_none(row[0])
+                if n is not None:
+                    threshold = n
+                if row[1]:
+                    compare = str(row[1])
+        elif src == "moment":
+            from app import moment_alerts as _ma  # 延迟导入：模块级常量已读 env
+
+            const = rule.get("moment_const")
+            if const:
+                n = _int_or_none(getattr(_ma, const, None))
+                if n is not None:
+                    threshold = n
+            for kw_key, const_name in (
+                ("base_days", "BASELINE_DAYS"),
+                ("spike_baseline", "REACH_SPIKE_BASELINE"),
+            ):
+                n = _int_or_none(getattr(_ma, const_name, None))
+                if n is not None:
+                    extra[kw_key] = n
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "规则 %s 阈值解析失败，回退 RULE_DEFS 静态默认值", rule.get("rule_key")
+        )
+        threshold = rule["threshold"]
+        compare = rule["compare"]
+        extra = {}
+
+    out["threshold"] = threshold
+    out["compare"] = compare
+    out["threshold_text"] = _fmt_tpl(
+        rule.get("threshold_text_tpl") or rule["threshold_text"],
+        t=threshold, cmp=compare, **extra
+    )
+    out["description"] = _fmt_tpl(
+        rule.get("description_tpl") or rule["description"],
+        t=threshold, cmp=compare, **extra
+    )
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -551,12 +679,19 @@ def _fetch_w8_rows(
     end: Optional[date] = None,
     store_dept_id: Optional[int] = None,
 ) -> List[Tuple]:
-    """W8 预警记录窄列查询（规则 3：metric=negative_feedback + dimension=store）。"""
+    """W8 预警记录窄列查询（规则 3：metric=negative_feedback + dimension=store）。
+
+    规则子查询必须同时过滤 ``status=1``（启用）与 ``deleted=0``（未逻辑删除）：
+    规则管理页把规则停用/删除后，看板不应再统计其记录——否则运营会误判
+    「规则还在生效」，卡片数字与规则管理页状态永久对不上（2026-12-04 修复）。
+    """
     rule_ids = (
         select(WeComAlertRule.id)
         .where(
             WeComAlertRule.metric == W8_METRIC,
             WeComAlertRule.dimension == W8_DIMENSION,
+            WeComAlertRule.status == 1,
+            WeComAlertRule.deleted == 0,
         )
         .scalar_subquery()
     )
@@ -752,7 +887,9 @@ def get_alert_board_cards(
     by_level = {"high": 0, "mid": 0, "low": 0}
     total_today_new = 0
     latest: Optional[date] = None
-    for rule in RULE_DEFS:
+    for rule_static in RULE_DEFS:
+        # 阈值 / 文案换成真实判定来源（env / DB / moment 常量），不再用硬编码值
+        rule = _resolve_rule_meta(db, rule_static)
         agg = aggs[rule["rule_key"]]
         total_pending += agg.pending
         by_level[rule["level"]] = by_level.get(rule["level"], 0) + agg.pending
@@ -857,6 +994,8 @@ def get_alert_board_records(
     scope = get_visible_scope(login, db)
     win_start = _window_start(include_history)
     raw_statuses = _status_raw_filter(source, status)
+    # 兜底阈值取真实判定来源；明细行会优先用记录自身的命中时快照（见各 _build_*）
+    rule = _resolve_rule_meta(db, rule)
 
     # 门店下钻守卫：越权门店 → 恒空（不报错，防探测）
     if store_dept_id is not None and not _store_in_scope(db, scope, store_dept_id):
@@ -965,6 +1104,10 @@ def _build_alertcenter_items(
         detail = _parse_json_obj(r.detail)
         hit_value = _alertcenter_hit_value(detail)
         is_company = r.userid == SENTINEL_COMPANY
+        # 阈值优先取评估引擎写入 detail 的命中时阈值；缺失才回退当前 env 值
+        rec_threshold = _int_or_none(detail.get("threshold"))
+        if rec_threshold is None:
+            rec_threshold = rule["threshold"]
         # 成员名解析不到（成员已从通讯录删除/未同步）时回退裸 userid，
         # 避免前端出现空维度名（空串比裸 id 更难排查）
         member_name = name_map.get(r.userid) or (r.userid or "")
@@ -980,7 +1123,7 @@ def _build_alertcenter_items(
                 dimension_name=COMPANY_LABEL if is_company else member_name,
                 store_name="" if is_company else store_map.get(r.userid, ""),
                 hit_value=hit_value,
-                threshold=rule["threshold"],
+                threshold=rec_threshold,
                 detail=detail,
                 detail_text=_alertcenter_detail_text(detail, hit_value),
                 status=raw_to_unified("alertcenter", r.status),
@@ -1031,6 +1174,11 @@ def _build_w8_items(
             store_name = ""
         snapshot = _parse_json_obj(r.rule_snapshot)
         hit_value = _int_or_none(r.hit_value) or 0
+        # 阈值优先取命中时快照（规则事后被改/删，记录仍按当时口径可追溯）；
+        # 快照缺失或脏值才回退当前生效规则值。
+        snap_threshold = _int_or_none(snapshot.get("threshold"))
+        rec_threshold = snap_threshold if snap_threshold is not None else rule["threshold"]
+        rec_compare = str(snapshot.get("compare") or "") or rule["compare"]
         out.append(
             schemas.AlertBoardRecordItem(
                 id=r.id,
@@ -1043,11 +1191,11 @@ def _build_w8_items(
                 dimension_name=name,
                 store_name=store_name,
                 hit_value=hit_value,
-                threshold=rule["threshold"],
+                threshold=rec_threshold,
                 detail=snapshot,
                 detail_text=(
                     f"{rule['rule_name']}：命中值 {hit_value}"
-                    f"（阈值 {rule['compare']} {rule['threshold']}）"
+                    f"（阈值 {rec_compare} {rec_threshold}）"
                 ),
                 status=raw_to_unified("w8", r.status),
                 handled_by=r.handle_user,

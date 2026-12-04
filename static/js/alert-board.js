@@ -240,7 +240,8 @@ async function abLoadRecords(){
   tb.innerHTML = '<tr><td colspan="7"><div class="ab-empty">加载中…</div></td></tr>';
   var url = AB_API + "/records?rule_key=" + encodeURIComponent(m.ruleKey)
     + "&status=" + encodeURIComponent(m.status)
-    + "&page=" + m.page + "&page_size=" + AB_PAGE_SIZE;
+    + "&page=" + m.page + "&page_size=" + AB_PAGE_SIZE
+    + "&include_history=" + (abState.includeHistory ? "true" : "false");
   try{
     var data = await api("GET", url);
     m.total = data.total || 0;
