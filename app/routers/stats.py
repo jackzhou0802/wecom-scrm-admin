@@ -42,6 +42,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app import schemas
+from app.calibers import ADD_WAY_ACTIVE, ADD_WAY_TRANSFER
 from app.data_scope import VisibleScope, apply_follow_member_scope, get_visible_scope
 from app.db import get_db
 from app.models import (
@@ -69,14 +70,8 @@ TASK_TYPE_CUSTOMER_DELTA = "customer_delta"
 # 「新增客户」口径白名单（2026-12-04 修正）：企微 92132 的 new_contact_cnt 会
 # 把在职/离职继承、管理员分配（add_way=201 内部共享 / 202 分配）计入新增，官方
 # 不可剔除。本地 wecom_customer_follow.add_way 才是可靠依据——只认「主动添加」
-# 来源（1~16：扫描/搜索/名片/群聊/通讯录/微信好友/视频号/会议/客服等），排除
-# 0 未知 / 201 共享 / 202 分配 / 22 / 24 等一切流转、被动来源。流失不受影响，
-# 仍走官方 negative_feedback_cnt（见各接口注释）。
-ADD_WAY_ACTIVE = frozenset(range(1, 17))  # add_way ∈ 1..16 才算真实新增
-# 交接来源（离职继承/管理员分配路径）：客户仍被其他成员以此类 add_way 有效持有，
-# 则本成员的解除实为内部交接而非客户删除/拉黑（仅影响流失明细 loss_type 标注，
-# 流失统计数字不受影响——数字走官方 92132 negative_feedback_cnt，官方口径不含交接）。
-ADD_WAY_TRANSFER = frozenset((201, 202))
+# 来源（1~16）。常量 ADD_WAY_ACTIVE / ADD_WAY_TRANSFER 已收口到 app/calibers.py
+# （stats 与 alerts 共用，防漂移）；流失不受影响，仍走官方 negative_feedback_cnt。
 
 # ---------------------------------------------------------------------------
 # 进程内 TTL 缓存（性能优化 2026-11-27）

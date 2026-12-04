@@ -8,11 +8,17 @@
 
 评估算法（evaluate_alerts）：
 - 加载启用规则（status=1 且未删）
-- 每条规则按 metric/dimension/统计周期在 wecom_stat_daily 上聚合：
+- 每条规则按 metric/dimension/统计周期聚合：
   * day 周期：窗口 [stat_date, stat_date]
   * n_days 周期：窗口 [stat_date-(N-1), stat_date]（窗口终点=统计日）
-  * dimension=store：GROUP BY store_dept_id（scope 限定门店部门 id 集合，空=全部）
-  * dimension=member：GROUP BY member_userid（scope 限定成员集合，空=全部）
+  * dimension=store：GROUP BY 门店（scope 限定门店部门 id 集合，空=全部）
+  * dimension=member：GROUP BY 成员（scope 限定成员集合，空=全部）
+  * **metric=new_contact（2026-12-04 起）走本地真实新增口径**：wecom_customer_follow
+    的 add_time 落在窗口内且 add_way∈1..16（主动添加），与 stats 全站新增口径一致；
+    官方 92132 new_contact_cnt 混入继承/分配（add_way=201/202）且不可剔除，不再用于评估。
+    门店维度按「成员 → 部门树上溯最近 is_store=1」归属（复用 moment_alerts._user_store_map），
+    未归属门店（HO）成员不计入任一门店（与官方表 store_dept_id IS NOT NULL 行为一致）
+  * metric=negative_feedback 仍走官方 wecom_stat_daily（客户删除/拉黑，官方口径不含交接）
 - 命中（threshold compare 聚合值）→ 生成预警记录
 - **同规则同周期去重**：(alert_rule_id, hit_date, dimension_key) 唯一约束 +
   先查后插双保险——同一 hit_date 内多次评估只生成一条（不重复推送）；
@@ -29,13 +35,19 @@
 """
 import json
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import WeComAlertRecord, WeComAlertRule, WeComStatDaily
+from app.calibers import ADD_WAY_ACTIVE
+from app.models import (
+    WeComAlertRecord,
+    WeComAlertRule,
+    WeComCustomerFollow,
+    WeComStatDaily,
+)
 
 logger = logging.getLogger("wecom.alerts")
 
@@ -43,7 +55,9 @@ logger = logging.getLogger("wecom.alerts")
 NOTIFY_CHANNELS = ("inapp", "wecom_msg", "email")
 ENABLED_CHANNELS = ("inapp",)  # 企微消息/邮件接入时追加（TODO: W 后续包）
 
-# 指标 → 统计列映射（metric 白名单）
+# 指标 → 官方统计列映射（metric 白名单）。
+# new_contact 仅作白名单校验与历史兼容：2026-12-04 起评估改走本地真实新增口径
+# （见 _new_contact_groups_local），不再聚合该列。
 METRIC_COLUMNS = {
     "new_contact": WeComStatDaily.new_contact_cnt,
     "negative_feedback": WeComStatDaily.negative_feedback_cnt,
@@ -108,6 +122,66 @@ def _hit(threshold: int, compare: str, value: int) -> bool:
     return value >= threshold
 
 
+def _new_contact_groups_local(
+    db: Session,
+    dimension: str,
+    window_start: date,
+    window_end: date,
+    scope: Optional[List[str]],
+) -> List[Tuple[str, int]]:
+    """「新增客户」按维度聚合 [(dimension_key, 命中值)]——本地真实新增口径。
+
+    口径与 stats 全站新增一致（2026-12-04）：wecom_customer_follow 中 add_time
+    落在 [window_start 0 点, window_end+1 日 0 点) 且 add_way∈1..16（主动添加）
+    的关系行数（客户 × 跟进成员，不去重）；不按 status 过滤（当日添加当日解除
+    官方同样计入新增）。官方 92132 new_contact_cnt 混入继承/分配且不可剔除。
+
+    - dimension=member：GROUP BY wecom_userid；scope 为 userid 集合（空=全部）
+    - dimension=store：先按成员聚合，再按「成员 → 部门树上溯最近 is_store=1」
+      归属（复用 moment_alerts._user_store_map，与 groups/stats 同口径）；一成员
+      多店则各店各计一次；未归属门店（HO）成员不计入任一门店；scope 为门店本地
+      部门 id 集合（JSON 数字列表），过滤归属门店
+    """
+    day_start = datetime.combine(window_start, time.min)
+    day_end = datetime.combine(window_end, time.min) + timedelta(days=1)
+    stmt = (
+        select(WeComCustomerFollow.wecom_userid, func.count())
+        .where(
+            WeComCustomerFollow.add_time >= day_start,
+            WeComCustomerFollow.add_time < day_end,
+            WeComCustomerFollow.add_way.in_(ADD_WAY_ACTIVE),
+            WeComCustomerFollow.wecom_userid.isnot(None),
+        )
+        .group_by(WeComCustomerFollow.wecom_userid)
+    )
+    if dimension != "store" and scope is not None:
+        stmt = stmt.where(WeComCustomerFollow.wecom_userid.in_(scope))
+    rows = db.execute(stmt).all()
+
+    if dimension != "store":
+        return [(str(uid), int(cnt or 0)) for uid, cnt in rows if uid]
+
+    # 门店维度：成员计数 → 归属门店（部门树上溯 is_store=1）
+    from app.moment_alerts import _user_store_map
+
+    uid_store = _user_store_map(db, [str(uid) for uid, _ in rows if uid])
+    scope_ids: Optional[set] = None
+    if scope is not None:
+        scope_ids = set()
+        for x in scope:
+            try:
+                scope_ids.add(int(x))
+            except (TypeError, ValueError):
+                continue
+    totals: Dict[int, int] = {}
+    for uid, cnt in rows:
+        for sid in uid_store.get(str(uid), {}):
+            if scope_ids is not None and sid not in scope_ids:
+                continue
+            totals[sid] = totals.get(sid, 0) + int(cnt or 0)
+    return [(str(sid), v) for sid, v in totals.items()]
+
+
 def _reset_rehit(db, record_id: int) -> None:
     """同键已 resolved/ignored 再命中 → 重置 pending 并清处置留痕（V1.05 FR-ALERT-001）。"""
     from app.alert_disposition import reset_pending
@@ -138,41 +212,48 @@ def evaluate_alerts(db: Session, stat_date: Optional[date] = None) -> int:
     now = datetime.now()
     for rule in rules:
         try:
-            col = _metric_column(rule.metric)
+            if rule.metric not in METRIC_COLUMNS:
+                raise ValueError(f"非法预警指标: {rule.metric}")
             window_start, window_end, period_key = _rule_window(rule, stat_date)
             scope = _parse_scope(rule.scope)
-            stmt = (
-                select(
-                    WeComStatDaily.store_dept_id if rule.dimension == "store"
-                    else WeComStatDaily.member_userid,
-                    func.sum(col),
+            if rule.metric == "new_contact":
+                # 本地真实新增口径（add_way∈1..16），与 stats 全站一致
+                groups = _new_contact_groups_local(
+                    db, rule.dimension, window_start, window_end, scope
                 )
-                .where(
-                    WeComStatDaily.stat_date >= window_start,
-                    WeComStatDaily.stat_date <= window_end,
-                )
-                .group_by(
-                    WeComStatDaily.store_dept_id if rule.dimension == "store"
-                    else WeComStatDaily.member_userid
-                )
-            )
-            if rule.dimension == "store":
-                stmt = stmt.where(WeComStatDaily.store_dept_id.isnot(None))
-                if scope is not None:
-                    # scope 为门店本地部门 id 集合（JSON 数字列表）
-                    stmt = stmt.where(
-                        WeComStatDaily.store_dept_id.in_([int(x) for x in scope])
-                    )
             else:
-                if scope is not None:
-                    stmt = stmt.where(WeComStatDaily.member_userid.in_(scope))
-            rows = db.execute(stmt).all()
+                col = _metric_column(rule.metric)
+                stmt = (
+                    select(
+                        WeComStatDaily.store_dept_id if rule.dimension == "store"
+                        else WeComStatDaily.member_userid,
+                        func.sum(col),
+                    )
+                    .where(
+                        WeComStatDaily.stat_date >= window_start,
+                        WeComStatDaily.stat_date <= window_end,
+                    )
+                    .group_by(
+                        WeComStatDaily.store_dept_id if rule.dimension == "store"
+                        else WeComStatDaily.member_userid
+                    )
+                )
+                if rule.dimension == "store":
+                    stmt = stmt.where(WeComStatDaily.store_dept_id.isnot(None))
+                    if scope is not None:
+                        # scope 为门店本地部门 id 集合（JSON 数字列表）
+                        stmt = stmt.where(
+                            WeComStatDaily.store_dept_id.in_([int(x) for x in scope])
+                        )
+                else:
+                    if scope is not None:
+                        stmt = stmt.where(WeComStatDaily.member_userid.in_(scope))
+                groups = [(g, int(t or 0)) for g, t in db.execute(stmt).all()]
 
-            for group_key, total in rows:
+            for group_key, value in groups:
                 group_key = str(group_key) if group_key is not None else ""
                 if not group_key:
                     continue
-                value = int(total or 0)
                 if not _hit(int(rule.threshold), rule.compare or ">=", value):
                     continue
                 exists_id = db.execute(
