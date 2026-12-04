@@ -173,6 +173,7 @@ var MODULES = {
     { page: "dashboard", name: "工作台首页", perm: "wecom:stat:read" },
     { page: "dataq", name: "数据质量", perm: "wecom:stat:read" },
     { page: "statboard", name: "统计看板", perm: "wecom:stat:read" },
+    { page: "alertboard", name: "预警看板", perm: "wecom:alert:read" },
     { page: "alert", name: "预警中心", perm: "wecom:alert:read" },
     { page: "operalert", name: "操作预警", perm: "wecom:alertcenter:read" }
   ]},
@@ -483,6 +484,7 @@ function onPageShown(page){
   if(page === "statboard"){ loadStatBoard(); }
   if(page === "momentdaily"){ loadMomentDaily(); }  /* feat/moment-store-daily：朋友圈门店日报 */
   if(page && String(page).indexOf("store-") === 0){ loadStoreDetail(parseInt(String(page).slice(6), 10)); }
+  if(page === "alertboard"){ loadAlertBoard(); }  /* feat/alert-board-v2：统一预警看板（逻辑见 alert-board.js） */
   if(page === "alert"){ loadAlertCenter(); }
   if(page === "operlog"){ loadOperLogBoard(); }  /* N1 M2：成员操作日志看板 */
   if(page === "operalert"){ loadOperAlertCenter(); }  /* P1 轻量操作预警独立页 */
@@ -7695,7 +7697,7 @@ $("archpick-all").onchange = function(){
 $("btn-archpick-ok").onclick = confirmArchivePick;
 
 /* ==================== N1 M2：成员操作日志看板（/api/v1/wecom/oper-log） ====================
-   区间 chip 复用门店页模式；T-1 口径（昨日为最新统计日）；op_type 枚举校准前显示「类型 N」；
+   区间 chip 复用门店页模式；T-1 口径（昨日为最新统计日）；op_type 显示官方中文名（与后端 oper_types.py 对齐）；
    同步按钮 POST /sync/oper-log（默认昨日；补拉任意次安全，detail_hash 幂等）。 */
 var OPERLOG_API = "/api/v1/wecom/oper-log";
 var operRange = null;                                    /* {start,end} ISO 含两端 */
@@ -7719,18 +7721,22 @@ enhancePager("oper-detail", {
 });
 var _operMembersLoaded = false;
 var _operCsvBuilding = false;
-/* op_type 枚举映射（100178 官方文档 + 2026-11-30 线上真实数据校准固化；
-   未收录类型显示「类型 N」） */
+/* op_type 枚举映射（企微 100178 官方；2026-11-30 线上真实数据校准固化，
+   2026-12-04 与后端 app/oper_types.py 对齐——两边内容必须一致，勿单边改）。
+   后端唯一来源 = /api/v1/wecom/alert-board/oper-types；未知码兜底「类型 N」。 */
 var OPERLOG_TYPE_LABELS = {
   1: "添加外部联系人", 2: "删除外部联系人", 3: "标记企业客户", 4: "新设备登录",
   5: "更换手机号", 6: "绑定微信号", 7: "换绑微信号", 8: "邀请成员", 9: "封禁登录",
   11: "修改昵称", 12: "修改姓名", 13: "副设备登录", 15: "确认高级功能订单",
-  16: "应用变更", 17: "确认会话内容存档订单", 20: "封禁互通", 21: "锁定设备"
+  16: "应用变更", 17: "确认会话内容存档订单", 20: "封禁互通", 21: "锁定设备",
+  22: "解锁设备"
 };
 function operTypeLabel(t){ return OPERLOG_TYPE_LABELS[t] || ("类型 " + t); }
 function operRuleLabel(code){
-  if(code === "R2") return "单成员单日同类超限";
-  if(code === "R3") return "单日类型总量超限";
+  if(code === "R_DEL_MEMBER") return "删除客户·单员工>10";
+  if(code === "R_DEL_COMPANY") return "删除客户·全司>50";
+  if(code === "R_NEW_DEVICE") return "新设备登录·单员工>3";
+  if(code === "R_DEVICE_LOCK") return "锁定设备·全司>10人";
   return code;
 }
 
@@ -7806,8 +7812,8 @@ function renderOperOverview(data){
     { label: "操作次数", num: fmtNum(data.total_cnt), sub2: "区间合计（日汇总口径）", mom: data.mom_total, good: true },
     { label: "操作成员数", num: fmtNum(data.member_cnt), sub2: "区间去重人数", mom: data.mom_member, good: true },
     { label: "人均操作次数", num: String(data.per_user_avg), sub2: "操作次数 ÷ 操作成员数" },
-    { label: "预警数", num: fmtNum(data.alert_cnt), sub2: "R2/R3 触发条数", good: false },
-    { label: "高风险预警", num: fmtNum(data.high_cnt), sub2: "R2 单成员单日同类超限", good: false }
+    { label: "预警数", num: fmtNum(data.alert_cnt), sub2: "4 条规则触发条数", good: false },
+    { label: "高风险预警", num: fmtNum(data.high_cnt), sub2: "删除客户超阈值（已剔除交接）", good: false }
   ];
   var kpiHtml = kpis.map(function(k){
     var badge = (k.mom === undefined || k.mom === null) ? ""
@@ -7862,7 +7868,7 @@ async function loadOperTrendAndTypes(){
       }).join("");
       html += '<div class="card" style="margin-top:12px">'
         + '<div class="card-hd"><div class="card-title">操作类型分布'
-        + '<small>区间合计 · 枚举校准前显示「类型 N」</small></div></div>'
+        + '<small>区间合计 · 操作类型显示企微官方中文名（18 种）</small></div></div>'
         + '<div style="padding:10px 4px">' + bars + '</div></div>';
     }
     $("oper-an-wrap").insertAdjacentHTML("beforeend", html);
@@ -7903,7 +7909,7 @@ async function loadOperAlerts(){
     tb.innerHTML = data.items.map(function(a){
       var levelTag = a.level === "high" ? '<span class="tag danger">高</span>' : '<span class="tag warning">中</span>'; /* 3.4：P2 警告用 warning，不再用灰 */
       var statusTag = alertDispTag(operDispSt(a.status), a.handled_by, a.handled_at); /* V1.05 四态（只读区块，处置在预警中心页） */
-      var member = a.rule_code === "R3" ? '<span class="cell-main">全公司</span>'
+      var member = a.userid === "__company__" ? '<span class="cell-main">全公司</span>'
         : '<span class="cell-main">' + esc(a.member_name || a.userid)
           + (a.member_name ? '<span class="cell-sub" style="margin:0 0 0 2px">' + esc(a.userid) + '</span>' : '') + '</span>';
       return "<tr>"
@@ -8603,8 +8609,12 @@ var oaState = { page: 1, pages: 1, total: 0 };
 
 function canOperAlertManage(){ return !!(ME && ME.perms && ME.perms.indexOf("wecom:alertcenter:manage") >= 0); }
 function operRuleLabel2(code){
-  if(code === "R2") return "单成员单日同类超阈值";
-  if(code === "R3") return "单类型全公司日总量超阈值";
+  /* 与 operRuleLabel 同源（2026-12-04 契约 4 条规则）；两份函数并存是历史遗留，
+     新增规则时两处都要改，或直接合并为一份。 */
+  if(code === "R_DEL_MEMBER") return "删除客户·单员工>10";
+  if(code === "R_DEL_COMPANY") return "删除客户·全司>50";
+  if(code === "R_NEW_DEVICE") return "新设备登录·单员工>3";
+  if(code === "R_DEVICE_LOCK") return "锁定设备·全司>10人";
   return "规则 " + code;
 }
 
@@ -8652,12 +8662,19 @@ async function loadOaStoreOptions(){
 async function loadOaThresholds(){
   try{
     var data = await api("GET", OPERALERT_API + "/alert-rules");
-    var r2 = null, r3 = null;
-    (data.rules || []).forEach(function(r){ if(r.rule_code === "R2") r2 = r; if(r.rule_code === "R3") r3 = r; });
-    var html = "当前生效阈值："
-      + (r2 ? "<b>R2</b> 单成员单日同一类型 ≥ " + esc(r2.threshold) + " 次（高）" : "")
-      + (r2 && r3 ? " · " : "")
-      + (r3 ? "<b>R3</b> 单类型全公司单日总量 > " + esc(r3.threshold) + " 次（中）" : "");
+    /* 2026-12-04：后端返回契约 4 条新规则（rule_code/rule_key/name/level/compare/
+       threshold/caliber），前端通用渲染，不再硬编码 R2/R3 两条。 */
+    var rules = data.rules || [];
+    var html = "当前生效阈值：";
+    if(rules.length){
+      html += rules.map(function(r){
+        var lv = r.level === "high" ? "高" : (r.level === "mid" ? "中" : "低");
+        return "<b>" + esc(r.name || r.rule_code) + "</b> "
+          + esc(r.compare || ">") + " " + esc(r.threshold) + "（" + lv + "）";
+      }).join(" · ");
+    }else{
+      html += "—";
+    }
     if(data.adjust_hint) html += "<br>" + esc(data.adjust_hint);
     $("oa-threshold-info").innerHTML = '<svg class="ico"><use href="#i-info"/></svg>' + html;
   }catch(e){
@@ -8706,7 +8723,7 @@ async function loadOaAlerts(){
     tb.innerHTML = data.items.map(function(a, i){
       var levelTag = a.level === "high" ? '<span class="tag danger">高</span>' : '<span class="tag warning">中</span>'; /* 3.4：P2 警告用 warning，不再用灰 */
       var statusTag = alertDispTag(operDispSt(a.status), a.handled_by, a.handled_at); /* V1.05 四态 */
-      var member = a.rule_code === "R3" ? '<span class="cell-main">全公司</span>'
+      var member = a.userid === "__company__" ? '<span class="cell-main">全公司</span>'
         : '<span class="cell-main">' + esc(a.member_name || a.userid)
           + (a.member_name ? '<span class="cell-sub" style="margin:0 0 0 2px">' + esc(a.userid) + '</span>' : '') + '</span>';
       /* V1.05：四态处置走共用弹层（wecom:alert:handle 或 alertcenter:manage） */
@@ -8723,7 +8740,7 @@ async function loadOaAlerts(){
         + "</tr>";
     }).join("");
     bindDispButtons(tb, "oper", data.items, function(a){
-      return operRuleLabel2(a.rule_code) + "｜" + a.oper_date + "｜" + (a.rule_code === "R3" ? "全公司" : (a.member_name || a.userid || "—"));
+      return operRuleLabel2(a.rule_code) + "｜" + a.oper_date + "｜" + (a.userid === "__company__" ? "全公司" : (a.member_name || a.userid || "—"));
     }, function(){ loadOaAlerts(); loadOaStats(); });
   }catch(e){
     $("tb-oa").innerHTML = '<tr><td colspan="8"><div class="empty">加载失败：' + esc(e.message) + '</div></td></tr>';
@@ -8999,7 +9016,7 @@ var METRIC_DOCS = {
     d: "该分片已执行的同步尝试次数；失败后重跑会累加。" },
   /* ---------- 统计看板：成员行为类指标（成员排行 / 流失榜 / 门店横比 / 运营看板） ---------- */
   "新增客户": { t: "新增客户",
-    o: "new_contact_cnt：新增客户数，成员新添加的客户数量。",
+    o: "本地口径（2026-12-04 起）：跟进关系表中成员主动添加的客户数，仅 add_way∈1..16（扫描/搜索/名片/群聊/通讯录/微信好友/视频号/会议/客服等）。官方 new_contact_cnt 因混入继承/分配且无法剔除，已不再用于展示。",
     u: DOC_BEHAVIOR,
     d: "按成员 × 日的新增客户数合计（本地跟进关系表，关系链口径）：仅统计主动添加（add_way∈1..16），离职/在职交接与管理员分配（add_way=201/202）不计入。",
     s: "本地跟进关系表实时聚合（官方 92132 new_contact_cnt 会把继承/分配计入且无法剔除，2026-12-04 起改用本地口径）。" + METRIC_SRC_SCOPE,
@@ -9120,13 +9137,13 @@ var METRIC_DOCS = {
 
   /* ---------- 门店流失看板（单日列，企微官方口径，T-1 出数） ---------- */
   "今日新增": { t: "今日新增",
-    o: "new_contact_cnt：新增客户数，成员新添加的客户数量。",
+    o: "本地口径（2026-12-04 起）：跟进关系表中今日主动添加的客户数，仅 add_way∈1..16。官方 new_contact_cnt 因混入继承/分配且无法剔除，已不再用于展示。",
     u: DOC_BEHAVIOR,
     d: "当日新增客户数合计，按门店归属聚合（本地跟进关系表，关系链口径）：仅统计主动添加（add_way∈1..16），离职/在职交接与管理员分配（add_way=201/202）不计入。",
     s: "本地跟进关系表实时聚合（官方 92132 口径混入继承/分配无法剔除，2026-12-04 起改用本地口径），随客户增量同步刷新，无需等待官方出数。" + METRIC_SRC_SCOPE,
     n: "新增为本地实时口径，全天可见；同表的「今日流失」仍为企业微信口径、次日出数，未出数时显示「待更新」。" },
   "昨日新增": { t: "昨日新增",
-    o: "new_contact_cnt：新增客户数，成员新添加的客户数量。",
+    o: "本地口径（2026-12-04 起）：跟进关系表中昨日主动添加的客户数，仅 add_way∈1..16。官方 new_contact_cnt 因混入继承/分配且无法剔除，已不再用于展示。",
     u: DOC_BEHAVIOR,
     d: "昨日新增客户数合计，按门店归属聚合；仅统计主动添加（add_way∈1..16），离职/在职交接与管理员分配（add_way=201/202）不计入。",
     s: "本地跟进关系表实时聚合（官方 92132 口径混入继承/分配无法剔除，2026-12-04 起改用本地口径）。" + METRIC_SRC_SCOPE },
@@ -9192,20 +9209,20 @@ var METRIC_DOCS = {
   "人均操作次数": { t: "人均操作次数",
     d: "操作次数 ÷ 操作成员数。" },
   "预警数": { t: "预警数",
-    d: "统计区间内触发的成员操作预警条数，含 R2 与 R3 两类规则。",
-    n: "R2：单成员单日同一类型操作次数超限（默认 3 次）；R3：某操作类型全公司单日总量超限（默认 50 次）。阈值为本系统规则，可配置。" },
+    d: "统计区间内触发的成员操作预警条数（2026-12-04 起 4 条规则）。",
+    n: "删除客户·单员工单日 >10（高）/ 删除客户·全司单日 >50（高）/ 新设备登录·单员工单日 >3（低）/ 锁定设备·全司单日 >10 人（低）。删除客户类已剔除离职继承与管理员分配（add_way=201/202）导致的交接；添加客户与全司总量不预警。阈值为本系统规则，可配置。" },
   "高风险预警": { t: "高风险预警",
-    d: "统计区间内由 R2 规则触发的预警条数：单成员单日同类操作超限。" },
+    d: "统计区间内由高级别规则触发的预警条数：员工主动删除客户（单员工 >10 或全司 >50，已剔除交接）。" },
 
   /* ---------- 预警中心 KPI ---------- */
   "未处理预警": { t: "未处理预警",
     d: "统计区间内状态为「待处理」或「已认领」的预警条数。" },
   "高级别未处理": { t: "高级别未处理",
-    d: "未处理预警中级别为「高」的条数（单成员单日同类操作超限，R2 规则）。" },
+    d: "未处理预警中级别为「高」的条数（员工主动删除客户超阈值，已剔除交接；或客户拉黑/删除单门店 >50）。" },
   "已处理": { t: "已处理",
     d: "统计区间内已处理完成的预警条数。" },
   "命中值 vs 阈值": { t: "命中值 vs 阈值",
-    o: "删除/拉黑取企业微信「联系客户统计」negative_feedback_cnt；新增客户数官方为 new_contact_cnt。",
+    o: "删除/拉黑取企业微信「联系客户统计」negative_feedback_cnt（官方口径）；新增客户取本地跟进关系表（仅主动添加 add_way∈1..16）——官方 new_contact_cnt 因混入继承/分配且无法剔除，2026-12-04 起不再用于评估。",
     u: DOC_BEHAVIOR,
     d: "规则评估当日，命中维度的指标实际值与规则配置的阈值及比较方向的对照。新增客户规则自 2026-12-04 起按本地口径评估（仅主动添加 add_way∈1..16，交接/分配不计），与全站新增数字一致；删除/拉黑规则仍按官方口径。",
     n: "同一规则同一统计日同一维度只生成一条记录；已处理/已忽略的记录若再次命中会重置为待处置。" },

@@ -19,6 +19,11 @@
     门店维度按「成员 → 部门树上溯最近 is_store=1」归属（复用 moment_alerts._user_store_map），
     未归属门店（HO）成员不计入任一门店（与官方表 store_dept_id IS NOT NULL 行为一致）
   * metric=negative_feedback 仍走官方 wecom_stat_daily（客户删除/拉黑，官方口径不含交接）
+    —— 契约规则 3「客户拉黑/删除成员 · 单门店」（rule_key=customer_block_store，
+    level=high，阈值 >50）即 metric=negative_feedback + dimension=store：
+    按 `wecom_stat_daily.store_dept_id` 聚合 `negative_feedback_cnt`（store_dept_id
+    IS NOT NULL，HO=0 亦保留为一桶），**不做交接剔除**（契约第二节实证：官方流失
+    基本不含交接）。阈值/比较方向全部来自 wecom_alert_rule 表，本模块不硬编码。
 - 命中（threshold compare 聚合值）→ 生成预警记录
 - **同规则同周期去重**：(alert_rule_id, hit_date, dimension_key) 唯一约束 +
   先查后插双保险——同一 hit_date 内多次评估只生成一条（不重复推送）；
@@ -116,9 +121,21 @@ def _metric_column(metric: str):
 
 
 def _hit(threshold: int, compare: str, value: int) -> bool:
-    """阈值比较（compare ∈ {>=, <=}）。"""
+    """阈值比较。
+
+    支持 compare ∈ {>, >=, <, <=, ==}（未知值按历史默认 ">=" 处理，向后兼容）。
+    契约规则 3「客户拉黑/删除成员 · 单门店」语义是「> 50」，需要严格大于——
+    若规则行以 compare=">" 配置（阈值由 wecom_alert_rule 表决定，本模块**不硬编码**），
+    必须按严格大于判定，否则 50 会被误判命中。
+    """
+    if compare == ">":
+        return value > threshold
+    if compare == "<":
+        return value < threshold
     if compare == "<=":
         return value <= threshold
+    if compare == "==":
+        return value == threshold
     return value >= threshold
 
 
@@ -240,6 +257,11 @@ def evaluate_alerts(db: Session, stat_date: Optional[date] = None) -> int:
                 )
                 if rule.dimension == "store":
                     stmt = stmt.where(WeComStatDaily.store_dept_id.isnot(None))
+                    # 契约规则 3「客户拉黑/删除成员 · 单门店」只统计**真实门店**：
+                    # store_dept_id=0 是「未匹配到门店」的 HO 哨兵（见
+                    # app/routers/oper_log.py 的 STORE_HO_DEPT_ID），HO 不是门店，
+                    # 其流失量不并入任一门店，也不单独作为一桶报警。
+                    stmt = stmt.where(WeComStatDaily.store_dept_id != 0)
                     if scope is not None:
                         # scope 为门店本地部门 id 集合（JSON 数字列表）
                         stmt = stmt.where(

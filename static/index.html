@@ -928,13 +928,13 @@
           </div>
           <div class="alert info">
             <svg class="ico"><use href="#i-info"/></svg>
-            指标口径：操作次数/操作成员数为日汇总区间合计（环比 vs 上一等长周期）；预警 R2=单成员单日同一类型超阈值（高）、R3=某类型全公司单日总量超阈值（中，「全公司」口径）；操作类型码枚举待首次真实数据校准，校准前显示「类型 N」。
+            指标口径：操作次数/操作成员数为日汇总区间合计（环比 vs 上一等长周期）；预警 4 条规则（2026-12-04 起）：删除客户·单员工 >10（高）/ 删除客户·全司 >50（高）/ 新设备登录·单员工 >3（低）/ 锁定设备·全司 >10 人（低），删除客户类已剔除离职继承与管理员分配导致的交接；添加客户与全司总量不预警。操作类型显示官方中文名（13 种）。
           </div>
         </div>
         <div id="oper-an-wrap"><div class="empty" style="padding:40px 0">加载中…</div></div>
 
         <div class="card" style="margin-top:12px">
-          <div class="card-hd"><div class="card-title">操作预警<small>R2/R3 触发记录 · 同日同规则同成员去重 · 状态：未处理/已处理 · 门店筛选未匹配门店成员归 HO（全公司预警无门店）</small></div>
+          <div class="card-hd"><div class="card-title">操作预警<small>4 条规则触发记录（删除客户·单员工>10 / 删除客户·全司>50 / 新设备登录>3 / 锁定设备>10人）· 同日同规则同成员去重 · 状态：未处理/已处理 · 门店筛选未匹配门店成员归 HO（全公司预警无门店）</small></div>
             <span class="tag neutral" id="oper-alert-total">共 0 条</span></div>
           <div class="filters">
             <div class="fl"><label>状态</label>
@@ -949,8 +949,8 @@
             <div class="fl"><label>级别</label>
               <select class="sel w120" id="oper-alert-level">
                 <option value="">全部</option>
-                <option value="high">高（R2）</option>
-                <option value="mid">中（R3）</option>
+                <option value="high">高级</option>
+                <option value="mid">中级</option>
               </select>
             </div>
             <div class="filter-actions">
@@ -988,6 +988,49 @@
             <button class="pg-btn" onclick="operDetailGo(1)" id="oper-detail-next">›</button>
             <label class="pg-extra">每页 <select class="sel pg-size" id="oper-detail-size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label>
             <label class="pg-extra">跳页 <input class="inp pg-jump" id="oper-detail-jump" type="number" min="1" placeholder="页" title="输入页码回车跳转"></label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ⓪d2 数据统计 → 预警看板（feat/alert-board-v2，9 类预警统一视图） ==================== -->
+      <section class="page" id="page-alertboard">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">预警看板<small>9 类预警统一视图 · 点击卡片查看明细 · 处置后不再计数</small></div>
+            <div class="card-actions">
+              <button class="btn" id="ab-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn" id="ab-history" title="默认只统计近 30 天；开启后含操作预警历史积压">含历史积压</button>
+            </div>
+          </div>
+          <div id="ab-summary"></div>
+          <div id="ab-cards"><div class="ab-empty">加载中…</div></div>
+        </div>
+
+        <!-- 弹层明细：点击卡片打开；ESC / 点击遮罩关闭 -->
+        <div class="ab-modal" id="ab-modal" hidden>
+          <div class="modal ab-dialog" role="dialog" aria-modal="true" aria-labelledby="ab-m-title">
+            <div class="m-hd">
+              <span id="ab-m-title">预警明细</span>
+              <button class="m-x" id="ab-m-x" aria-label="关闭"><svg class="ico"><use href="#i-close"/></svg></button>
+            </div>
+            <div class="ab-m-sub" id="ab-m-sub"></div>
+            <div class="seg ab-tabs" id="ab-m-tabs"></div>
+            <div class="m-bd">
+              <div class="tbl-wrap">
+                <table class="tbl">
+                  <thead><tr>
+                    <th>命中日期</th><th style="min-width:140px">维度</th><th class="num">命中值</th><th class="num">阈值</th><th style="min-width:220px">明细说明</th><th>状态</th><th>操作</th>
+                  </tr></thead>
+                  <tbody id="ab-m-tb"><tr><td colspan="7"><div class="ab-empty">加载中…</div></td></tr></tbody>
+                </table>
+              </div>
+              <div class="pager">
+                <span id="ab-m-total">共 0 条</span>
+                <button class="pg-btn" id="ab-m-prev">‹</button>
+                <span id="ab-m-cur">1 / 1</span>
+                <button class="pg-btn" id="ab-m-next">›</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1065,14 +1108,14 @@
       <section class="page" id="page-operalert">
         <div class="card">
           <div class="card-hd">
-            <div class="card-title">成员操作预警<small>R2/R3 触发记录（数据源=成员操作日志，每日 04:00 随同步评估）· 同日同规则同成员去重</small></div>
+            <div class="card-title">成员操作预警<small>4 条规则触发记录（数据源=成员操作日志，每日 04:00 随同步评估）· 同日同规则同成员去重</small></div>
             <div style="display:flex;gap:10px;align-items:center">
               <button class="btn" id="btn-oa-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
             </div>
           </div>
           <div class="kpi-grid kpi-3" style="margin-top:12px" id="oa-kpis">
             <div class="kpi"><div class="kpi-label">未处理预警</div><div class="kpi-num">—</div><div class="kpi-sub">区间内 status=pending</div></div>
-            <div class="kpi"><div class="kpi-label">高级别未处理</div><div class="kpi-num">—</div><div class="kpi-sub">R2 单成员单日同类超限</div></div>
+            <div class="kpi"><div class="kpi-label">高级别未处理</div><div class="kpi-num">—</div><div class="kpi-sub">删除客户超阈值（已剔除交接）</div></div>
             <div class="kpi"><div class="kpi-label">已处理</div><div class="kpi-num">—</div><div class="kpi-sub">区间内 status=done</div></div>
           </div>
           <div class="alert info" style="margin-top:12px" id="oa-threshold-info">
@@ -1082,7 +1125,7 @@
         </div>
 
         <div class="card" style="margin-top:12px">
-          <div class="card-hd"><div class="card-title">预警列表<small>区间=近 7 天（截至昨日）· R3「全公司」口径 userid 为哨兵</small></div>
+          <div class="card-hd"><div class="card-title">预警列表<small>区间=近 7 天（截至昨日）· 全司口径 userid 为哨兵 __company__</small></div>
             <span class="tag neutral" id="oa-total">共 0 条</span></div>
           <div class="filters">
             <div class="fl"><label>状态</label>
@@ -1097,8 +1140,8 @@
             <div class="fl"><label>级别</label>
               <select class="sel w120" id="oa-level">
                 <option value="">全部</option>
-                <option value="high">高（R2）</option>
-                <option value="mid">中（R3）</option>
+                <option value="high">高级</option>
+                <option value="mid">中级</option>
               </select>
             </div>
             <div class="fl"><label>月份</label>
@@ -2770,7 +2813,8 @@
 
 <div id="msgwrap"></div>
 
-<script src="js/admin.js?v=20261204f"></script>
+<script src="js/admin.js?v=20261204g"></script>
 <script src="js/config-page.js?v=20261124c"></script>
+<script src="js/alert-board.js?v=20261204g"></script>
 </body>
 </html>

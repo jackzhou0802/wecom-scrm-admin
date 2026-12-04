@@ -482,3 +482,84 @@ tr.audit-detail td{background:var(--page-bg);font-size:12px;white-space:normal;w
 /* 朋友圈门店日报：字段说明浮层（问号点击展开） */
 .msd-help-k{width:110px;color:var(--text-2);font-weight:600;white-space:nowrap;vertical-align:top;padding:6px 12px 6px 0}
 #msd-help .tbl td:last-child{color:var(--text-2);white-space:normal;word-break:break-all;padding:6px 0}
+
+/* ==================== 统一预警看板（feat/alert-board-v2，全部 ab- 前缀） ====================
+   契约 7.3：卡片墙 hover 上浮 + 边框高亮 + 阴影加深（150ms）、底部浮出「查看明细 ›」、
+   右上角浮出「跳转明细页 ↗」；级别用左侧色条 + 徽标双编码；数字等宽；0 待处置置灰仍可点开。
+   颜色一律走既有令牌，不写 hex。 */
+.ab-sum{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.ab-kpi{padding:12px 14px}
+.ab-kpi .kpi-num{font-size:24px}
+.ab-kpi-total .kpi-num{color:var(--primary)}
+.ab-kpi-high .kpi-num{color:var(--danger)}
+.ab-kpi-mid .kpi-num{color:var(--warning)}
+.ab-kpi-low .kpi-num{color:var(--text-2)}
+.ab-kpi-date .kpi-num{font-size:18px;line-height:1.6}
+
+.ab-group{margin-top:16px}
+.ab-group-hd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.ab-group-name{font-size:13px;font-weight:600;color:var(--text-1);display:flex;align-items:center;gap:8px}
+.ab-group-name::before{content:"";width:4px;height:12px;border-radius:2px;background:var(--primary-light-8);flex:none}
+.ab-group-cnt{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.ab-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+
+/* 卡片：复用 .card（白底/圆角/阴影），本类只加布局与 hover 反馈 */
+.ab-card{position:relative;overflow:hidden;padding:14px 14px 12px 18px;cursor:pointer;
+  transition:transform .15s var(--ease-standard,ease),box-shadow .15s var(--ease-standard,ease),border-color .15s var(--ease-standard,ease),opacity .15s var(--ease-standard,ease)}
+.ab-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--border-2)}
+.ab-card.ab-lv-high::before{background:var(--danger)}
+.ab-card.ab-lv-mid::before{background:var(--warning)}
+.ab-card.ab-lv-low::before{background:var(--primary-light-8)}
+.ab-card:hover,.ab-card:focus-visible{transform:translateY(-2px);border-color:var(--primary-light-8);box-shadow:var(--shadow-3)}
+.ab-card:focus-visible{outline:2px solid var(--primary-ring);outline-offset:1px}
+.ab-card.ab-zero{opacity:.6}
+.ab-card.ab-zero:hover,.ab-card.ab-zero:focus-visible{opacity:.92}
+
+.ab-hd{display:flex;align-items:center;gap:8px;padding-right:104px}
+.ab-name{font-size:14px;font-weight:600;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ab-lv-tag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-tag);font-size:11px;border:1px solid;white-space:nowrap;flex:none}
+.ab-lv-high .ab-lv-tag,.ab-lv-tag-high{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger)}
+.ab-lv-mid .ab-lv-tag,.ab-lv-tag-mid{background:var(--warning-bg);border-color:var(--warning-border);color:var(--warning)}
+.ab-lv-low .ab-lv-tag,.ab-lv-tag-low{background:var(--primary-light-9);border-color:var(--primary-light-8);color:var(--primary)}
+.ab-meta{margin-top:6px;font-size:12px;color:var(--text-3)}
+
+.ab-num-row{display:flex;align-items:baseline;gap:8px;margin-top:10px}
+.ab-num{font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:30px;font-weight:600;line-height:1;color:var(--text-3)}
+.ab-lv-high.ab-has .ab-num{color:var(--danger-text)}
+.ab-lv-mid.ab-has .ab-num{color:var(--warning-text)}
+.ab-lv-low.ab-has .ab-num{color:var(--primary)}
+.ab-num-lbl{font-size:12px;color:var(--text-3)}
+.ab-side{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ab-chip{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-tag);font-size:11px;background:var(--fill-hover);border:1px solid var(--border-2);color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ab-chip-new{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger)}
+
+.ab-foot{margin-top:10px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.ab-desc{margin-top:4px;font-size:12px;color:var(--text-3);line-height:1.5}
+/* 底部「查看明细 ›」：默认隐藏，鼠标移入淡入上移 */
+.ab-more{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-2);font-size:12px;color:var(--primary);
+  opacity:0;transform:translateY(4px);transition:opacity .15s var(--ease-standard,ease),transform .15s var(--ease-standard,ease)}
+.ab-card:hover .ab-more,.ab-card:focus-visible .ab-more{opacity:1;transform:none}
+/* 右上角「跳转明细页 ↗」：默认隐藏（visibility 保证不可点，避免误触卡片弹层），hover 浮出 */
+.ab-jump{position:absolute;top:10px;right:10px;height:22px;padding:0 8px;border-radius:var(--radius-tag);border:1px solid var(--border-2);
+  background:var(--fill-header);color:var(--text-2);font-size:11px;line-height:1;display:inline-flex;align-items:center;gap:4px;
+  opacity:0;visibility:hidden;transition:opacity .15s var(--ease-standard,ease),color .15s var(--ease-standard,ease),border-color .15s var(--ease-standard,ease)}
+.ab-card:hover .ab-jump,.ab-card:focus-visible .ab-jump{opacity:1;visibility:visible}
+.ab-jump:hover{color:var(--primary);border-color:var(--primary-light-8);background:var(--primary-light-9)}
+
+.ab-empty{padding:32px 0;text-align:center;color:var(--text-3);font-size:12px}
+.ab-err{margin-top:16px;padding:20px;border:1px solid var(--danger-border);border-radius:var(--radius-card);background:var(--danger-bg);text-align:center}
+.ab-err-t{font-size:14px;font-weight:600;color:var(--danger-text)}
+.ab-err-d{margin:8px 0 12px;font-size:12px;color:var(--text-2);line-height:1.6}
+
+/* 弹层明细：自建遮罩（z-index 190，低于既有 .mask 200，保证处置弹层 m-alertdisp 叠在其上） */
+.ab-modal{position:fixed;inset:0;z-index:190;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(23,28,35,.5)}
+.ab-modal[hidden]{display:none}
+.ab-dialog{width:1040px;max-width:92vw;max-height:88vh}
+.ab-m-sub{padding:0 20px 8px;font-size:12px;color:var(--text-3);line-height:1.6}
+.ab-m-name{font-size:15px;font-weight:600;color:var(--text-1);margin-left:8px}
+.ab-tabs{margin:0 20px}
+.ab-detail-cell{max-width:320px;white-space:normal;word-break:break-all;color:var(--text-2);line-height:1.5}
+
+@media (max-width:1280px){
+  .ab-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
