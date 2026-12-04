@@ -5,6 +5,7 @@
 
 | 日期 | main commit | release 目录 | 前端 v= | 验证 | 操作人 |
 |---|---|---|---|---|---|
+| 2026-12-04 | fbeb39d（f9b8c76 统一预警看板 + a03e720 CSS 版本号 + 0fcbe47 枚举口径 + fbeb39d docstring） | releases/20261204-1710 | 20261204g | healthz 200 / alert-board 三端点 401（非 404）/ 静态 4 资源 200 / md5 22+1 文件全一致 / static diff 仅 admin.css+index.html+admin.js+新增 alert-board.js / 9 卡全返回 / oper-types 18 种 alerted=(2,4,21) / 规则 3 记录已插并评估命中（11-15 门店58 SUM=63>50）/ 8 个定时任务按原时间注册 / stderr 零 Traceback / RUNNING=0 | 小周 |
 | 2026-12-04 | a6b0502（99ead39 feat/loss-detail-handover-tag） | releases/20261204-1450 | 20261204c | healthz 200 / loss-detail 401 / static diff 仅 index.html+admin.js / QA MySQL 交接标注 7/7 + 新增口径 10/10 PASS / stderr 无异常 / RUNNING=0 | 小周 |
 | 2026-12-04 | bcc3253（abc4960 feat/new-contact-local-caliber） | releases/20261204-1100 | 20261204b | healthz 200 / stats 六端点 401 / QA MySQL 10/10 PASS / stderr 无异常 / RUNNING=0 | 小周 |
 | 2026-12-04 | 41f33c3 | releases/20261204-0955 | 20261204a | healthz 200 / oper-log 六端点 401 / stderr 无异常 / RUNNING=0 | 小周 |
@@ -12,4 +13,16 @@
 
 ## 待发布（合并入 main 但未上线的 commit）
 
-（无。若有，在此列出 commit + 功能名，发布后移入上表。）
+（无。main = fbeb39d 已全部上线至 releases/20261204-1710。）
+
+## 发布前置动作（2026-12-04 W49）
+
+1. **已执行**：`wecom_alert_rule` 插入规则 3 记录（id=1，`metric=negative_feedback` / `dimension=store` / `threshold=50` / `compare='>'` / `stat_period='day'` / `notify_targets='*'` / `status=1`）。表原为空，不插则「客户拉黑/删除」卡片恒 0。
+2. **无需动作**：线上 `conf/.env` 无 `SCRM_MOMENT_ALERT_PUBLISH_RATE` 键 → 代码默认值 80 自动生效（原默认 70）。
+
+## 口径备忘（W49 实证）
+
+- `wecom_stat_daily` 是**成员粒度**（member_userid + store_dept_id + stat_date）。规则 3「单门店 >50」须 `SUM(negative_feedback_cnt) GROUP BY stat_date, store_dept_id` 后比阈值；按单行 `>50` 筛选会严重低估（实测近 90 天：单行口径 4 日 vs 门店 SUM 口径 **52 门店日**；近 30 天 **18** 个）。
+- 阈值合理性（近 30 天 780 个门店日）：均值 6.77、最高 296；`>50` 命中 18（2.3%）、`>30` 命中 32、`>20` 命中 39。
+- HO 哨兵（`store_dept_id=0`）近 90 天命中 0 日，规则 3 排除 HO 的实现无实际影响。
+- 规则 3 名下历史预警**不会自动回填**：05:00 定时任务只评估 T-1；补拉历史须手动调 `POST /api/v1/wecom/alert-rules/evaluate?stat_date=YYYY-MM-DD`（幂等，去重约束兜底）。
