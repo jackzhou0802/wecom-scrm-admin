@@ -2365,13 +2365,13 @@ async function renderMsgDetail(){
       + (d.msgid ? " · msgid <span style='word-break:break-all'>" + esc(d.msgid) + "</span>" : "")
       + "</div></div></div>";
     // 三要素统计卡片（PRD M-04：已发送成员 / 触达客户 / 未发送成员）
-    var cards = '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px">'
+    var cards = '<div class="md-kpis md-kpis4" style="margin-top:14px">'
       + statCard("已发送成员", s.sent_members + " / " + s.total_members, "人")
       + statCard("触达客户数", s.touched_customers, "个")
       + statCard("未发送成员", s.pending_members, "人")
       + statCard("发送失败成员", s.failed_members, "人")
       + "</div>";
-    var cfg = '<div class="info-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px">'
+    var cfg = '<div class="info-grid md-cfg" style="margin-top:14px">'
       + "<div style='grid-column:span 3'><div class='tip'>文本内容</div>"
       + "<div style='font-size:13px;white-space:pre-wrap'>" + (d.text ? esc(d.text) : "—") + "</div></div>"
       + "<div><div class='tip'>附件</div><div style='font-size:13px'>"
@@ -3282,8 +3282,8 @@ async function renderMomentDetail(){
       + "创建人 " + esc(d.creator_name || "-") + " · " + fmtTime(d.create_time)
       + (d.moment_id ? " · moment_id <span style='word-break:break-all'>" + esc(d.moment_id) + "</span>" : "")
       + "</div></div></div>";
-    /* 三要素 statCard ×3（§10.3.2） */
-    var cards = '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px">'
+    /* 三要素 statCard ×3（§10.3.2）；md-kpis 走响应式网格，窄屏 2 列 / 1 列 */
+    var cards = '<div class="md-kpis" style="margin-top:14px">'
       + statCard("已发表成员", s.published_members + " / " + s.total_members, "人")
       + statCard("送达客户数", s.touched_customers, "个")
       + statCard("未发表成员", s.unpublished_members, "人")
@@ -3291,7 +3291,7 @@ async function renderMomentDetail(){
     /* 配置区 info-grid */
     var tagIds = d.visible_tag_list || [];
     var scopeText = tagIds.length ? "部分可见·" + tagIds.length + " 个标签" : "公开";
-    var cfg = '<div class="info-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px">'
+    var cfg = '<div class="info-grid md-cfg" style="margin-top:14px">'
       + "<div style='grid-column:span 3'><div class='tip'>文案</div>"
       + "<div style='font-size:13px;white-space:pre-wrap'>" + (d.text ? esc(d.text) : "—") + "</div></div>"
       + "<div><div class='tip'>附件</div><div style='font-size:13px'>"
@@ -3362,7 +3362,7 @@ async function renderMomentDetail(){
           return '<option value="' + esc(m.member_userid) + '">'
             + esc(m.member_name || m.member_userid) + "（" + esc(maskEuid(m.member_userid)) + "）</option>";
         }).join("");
-    var detailPane = '<div style="margin-top:16px;display:flex;align-items:center;gap:10px">'
+    var detailPane = '<div style="margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
       + '<div class="tip" style="margin:0">送达明细</div>'
       + '<select class="sel w160" id="momentdetail-member">' + memberOpts + "</select>"
       + '<span class="tip" style="margin:0">按执行成员筛选</span></div>'

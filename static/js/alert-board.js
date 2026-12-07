@@ -323,13 +323,13 @@ function abRenderRecords(){
     var dim = '<div class="cell-main">' + esc(r.dimension_name || r.dimension_key || "—") + '</div>'
       + (r.store_name ? '<div class="cell-sub">' + esc(r.store_name) + '</div>' : "");
     return "<tr>"
-      + "<td>" + esc(r.hit_date || "—") + "</td>"
-      + "<td>" + dim + "</td>"
-      + '<td class="num">' + abNum(r.hit_value) + "</td>"
-      + '<td class="num">' + abNum(r.threshold) + "</td>"
-      + '<td class="ab-detail-cell">' + esc(r.detail_text || "") + "</td>"
-      + "<td>" + alertDispTag(st, r.handled_by, r.handled_at) + "</td>"
-      + "<td>" + alertDispOps(st, abDispPerm(src), abDispActions(src), i) + "</td>"
+      + '<td data-label="命中日期">' + esc(r.hit_date || "—") + "</td>"
+      + '<td data-label="维度">' + dim + "</td>"
+      + '<td class="num" data-label="命中值">' + abNum(r.hit_value) + "</td>"
+      + '<td class="num" data-label="阈值">' + abNum(r.threshold) + "</td>"
+      + '<td data-label="明细说明"><div class="ab-detail-cell">' + esc(r.detail_text || "") + "</div></td>"
+      + '<td data-label="状态">' + alertDispTag(st, r.handled_by, r.handled_at) + "</td>"
+      + '<td data-label="操作">' + alertDispOps(st, abDispPerm(src), abDispActions(src), i) + "</td>"
       + "</tr>";
   }).join("");
   /* 处置按钮统一走 admin.js 既有链路：bindDispButtons → openAlertDisp（弹层为 m-alertdisp），

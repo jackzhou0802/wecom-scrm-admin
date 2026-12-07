@@ -274,7 +274,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 /* ==================== 弹窗 ==================== */
 .mask{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:200;align-items:center;justify-content:center}
 .mask.open{display:flex}
-.modal{background:#fff;border-radius:var(--radius-lg);box-shadow:var(--shadow-3);display:flex;flex-direction:column;max-height:86vh;animation:fadeIn .18s var(--ease-standard,ease-out)}
+.modal{background:#fff;border-radius:var(--radius-lg);box-shadow:var(--shadow-3);display:flex;flex-direction:column;max-height:86vh;max-width:calc(100vw - 32px);animation:fadeIn .18s var(--ease-standard,ease-out)}
 .w420{width:420px}.w480{width:480px}.w600{width:600px}.w640{width:640px}.w880{width:880px}
 .m-hd{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;font-size:15px;font-weight:600;color:var(--text-1);flex:none}
 .m-x{color:var(--text-3);cursor:pointer;display:flex;background:none;border:none;font-size:18px;line-height:1}
@@ -554,11 +554,11 @@ tr.audit-detail td{background:var(--page-bg);font-size:12px;white-space:normal;w
 /* 弹层明细：自建遮罩（z-index 190，低于既有 .mask 200，保证处置弹层 m-alertdisp 叠在其上） */
 .ab-modal{position:fixed;inset:0;z-index:190;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(23,28,35,.5)}
 .ab-modal[hidden]{display:none}
-.ab-dialog{width:1040px;max-width:92vw;max-height:88vh}
+.ab-dialog{width:min(1040px,calc(100vw - 32px));max-width:100%;max-height:88vh}
 .ab-m-sub{padding:0 20px 8px;font-size:12px;color:var(--text-3);line-height:1.6}
 .ab-m-name{font-size:15px;font-weight:600;color:var(--text-1);margin-left:8px}
 .ab-tabs{margin:0 20px}
-.ab-detail-cell{max-width:320px;white-space:normal;word-break:break-all;color:var(--text-2);line-height:1.5}
+.ab-detail-cell{max-width:300px;white-space:normal;word-break:break-word;color:var(--text-2);line-height:1.5}
 
 @media (max-width:1280px){
   .ab-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -756,4 +756,70 @@ body.ab-screen-open #ab-m-cur{color:var(--ab-screen-txt-3)}
   .as-right{position:static}
   .as-screen #as-cards{grid-template-columns:1fr}
   .as-screen .ab-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* ==================== 弹窗自适应（2026-12-07：朋友圈/预警类弹框文字挤压修复） ==================== */
+/* 明细列吃满剩余宽度：原 max-width:320px 会把较长说明压成 3~4 行窄条；改由 auto 布局分配 */
+.md-kpis,.md-cfg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.md-kpis4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.minitbl-wrap{overflow-x:auto}
+.m-ft-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+/* 表格模式（>1100px）：门店/任务名过长时折行，把列宽让给「明细说明」，避免说明被压成窄条 */
+@media (max-width:1300px){
+  .ab-tbl tbody td[data-label="维度"]{white-space:normal}
+  .ab-tbl tbody td[data-label="维度"] .cell-main{max-width:190px;word-break:break-word;line-height:1.5}
+}
+@media (max-width:900px){
+  .ab-modal{padding:12px}
+  .ab-dialog{max-height:92vh}
+  .ab-tabs{overflow-x:auto;scrollbar-width:thin}
+  .ab-m-sub{padding:0 12px 8px}
+  .md-kpis,.md-cfg{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .md-kpis4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* ≤1100px：预警明细表转「记录卡」，彻底避免窄屏 7 列把说明文字挤成竖条或横向裁切 */
+@media (max-width:1100px){
+  .ab-dialog .tbl-wrap{border:none;overflow:visible}
+  .ab-tbl thead{display:none}
+  .ab-tbl tbody tr{display:block;border:1px solid var(--border-3);border-radius:var(--radius);background:#fff;padding:8px 12px;margin-bottom:8px}
+  .ab-tbl tbody tr:last-child{margin-bottom:0}
+  .ab-tbl tbody tr:hover td{background:transparent}
+  .ab-tbl tbody td{display:grid;grid-template-columns:72px minmax(0,1fr);gap:2px 10px;height:auto;padding:4px 0;border:none;white-space:normal;text-align:left;align-items:start;line-height:1.6}
+  .ab-tbl tbody td>*{grid-column:2;justify-self:start;text-align:left}
+  .ab-tbl tbody td.num{text-align:left}
+  .ab-tbl tbody td::before{content:attr(data-label);grid-column:1;grid-row:1;color:var(--text-3);font-size:12px;line-height:1.7}
+  /* 状态 / 操作：标签与内容同一行，按钮横排可换行 */
+  .ab-tbl tbody td[data-label="状态"],
+  .ab-tbl tbody td[data-label="操作"]{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+  .ab-tbl tbody td[data-label="状态"]::before,
+  .ab-tbl tbody td[data-label="操作"]::before{flex:none;width:72px}
+  /* 空值单元格不占位（例如无门店副行、无处理人） */
+  .ab-tbl tbody td:empty,.ab-tbl tbody td:has(> div:only-child:empty){display:none}
+  /* 整行占位（加载中 / 空态）保持块级，不显示标签 */
+  .ab-tbl tbody td[colspan]{display:block;padding:0}
+  .ab-tbl tbody td[colspan]::before{content:none}
+  .ab-tbl tbody td[colspan] .ab-empty{text-align:center;padding:16px 0}
+  .ab-tbl .ab-detail-cell{min-width:0;max-width:none}
+  body.ab-screen-open .ab-tbl tbody tr{background:var(--ab-screen-panel);border-color:var(--ab-screen-line-2)}
+  body.ab-screen-open .ab-tbl tbody td::before{color:var(--ab-screen-txt-3)}
+}
+@media (max-width:720px){
+  .mask.open{align-items:flex-start;padding:12px 10px;overflow-y:auto}
+  /* 客户详情是右侧抽屉（100vh 贴边），不参与上面的居中内边距规则 */
+  #m-custdetail.mask.open{align-items:stretch;padding:0;overflow:hidden}
+  .mask .modal,.ab-modal .ab-dialog{width:calc(100vw - 20px)}
+  .m-hd{padding:12px 14px}
+  .m-bd{padding:4px 14px 14px}
+  .m-ft{padding:10px 14px;flex-wrap:wrap;row-gap:8px}
+  .m-ft .btn{flex:1 1 auto}
+  .modal{max-height:none}
+  /* 表单行改纵向：label 左对齐独占一行，避免 130px 固定标签宽挤掉输入区 */
+  .frow{display:block;margin-bottom:14px}
+  .frow>label{display:block;width:auto;text-align:left;line-height:1.5;padding:0 0 6px}
+  .md-kpis,.md-cfg{grid-template-columns:minmax(0,1fr)}
+  .md-kpis4{grid-template-columns:minmax(0,1fr)}
+  .md-cfg [style*="span 3"]{grid-column:span 1}
+  .ab-tabs{margin:0 12px}
+  .seg-item{padding:8px 12px;font-size:13px}
+  .pager{justify-content:flex-start}
 }
