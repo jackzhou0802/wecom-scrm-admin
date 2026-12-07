@@ -1638,12 +1638,14 @@ class MemberRankResponse(BaseModel):
 class LossDetailItem(BaseModel):
     """客户流失明细行（PRD S-03）。
 
-    数据源口径：wecom_customer_follow 快照解除（status=0）行——跟进关系消失
-    即客户删除/拉黑该成员的快照证据；批量统计不返回逐人明细（企微口径），
-    本地以解除快照 + 发生日期（解除被发现的同步时间）近似追溯。
-    loss_type 无法从快照区分删除/拉黑 → 二值标注（口径注释固化，2026-12-04 方案 A）：
-    「内部交接」= 该客户当前仍被其他成员以 add_way∈{201,202}（继承/分配）有效持有，
-    本次解除实为内部流转；否则标「删除/拉黑」。删除/拉黑二者仍不可区分，合并展示。
+    数据源：wecom_follow_loss_event 解除事件流水（每次 1→0 追加一行）。
+    loss_type 三态（0025，2026-12-07 落库判定，不再读取时现算）：
+    - 「内部交接」transfer：客户当前仍被其他成员以 add_way∈{201,202} 有效持有；
+    - 「员工删除客户」employee_delete：同成员 oper_type=2 删除日志昵称+时间窗匹配；
+    - 「未判定」unknown：两类证据都无。**不等于客户删除/拉黑员工**——企微侧
+      externalcontact/list 对客户删除/拉黑仍返回关系、详情无删除标识，官方仅给
+      成员级 negative_feedback_cnt 聚合，无法生成客户级标识，故不做伪标识。
+    match_confidence / match_detail 给出判定依据，供业务侧判断可信度。
     """
 
     external_userid: str
@@ -1651,7 +1653,10 @@ class LossDetailItem(BaseModel):
     member_userid: str
     member_name: str = ""
     store_name: Optional[str] = None
-    loss_type: str = "删除/拉黑"
+    loss_type: str = "未判定"
+    loss_type_code: str = "unknown"
+    match_confidence: Optional[str] = None
+    match_detail: Optional[str] = None
     loss_date: Optional[datetime] = None
     follow_state: Optional[str] = None
     add_time: Optional[datetime] = None

@@ -367,6 +367,18 @@ async def run_customer_delta(db: Session, client: Any, task_id: int) -> str:
     )[:255]
     db.add(task)
     tracker.commit()
+    # 流失原因判定（0025）：本轮新增的解除事件立即判一次（交接可立判；员工删除
+    # 需等次日 04:00 操作日志同步后由该任务尾部重判）。独立 try/except，不反噬任务。
+    try:
+        from app.loss_classify import run_classify_pending
+
+        run_classify_pending(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("流失原因判定异常 task_id=%s（不影响增量结果）", task_id)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
     logger.info(
         "客户增量同步结束 task_id=%s status=%s members=%s/%s new_pairs=%s stale_pairs=%s",
         task_id, task.status, n_total - n_fail, n_total, new_pair_count, stale_pair_count,

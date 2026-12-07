@@ -361,6 +361,16 @@ async def run_member_oper_log_sync(
         logger.exception("操作日志预警评估异常 task_id=%s（不影响同步结果）", task_id)
         alert_note = "；预警评估异常"
 
+    # ⑤-2 流失原因判定（0025）：本轮拉到 oper_type=2 删除日志后重判近 7 天解除事件
+    # （员工删除客户需删除日志到齐才能判定）。独立 try/except，不反噬任务。
+    try:
+        from app.loss_classify import run_classify_pending
+
+        run_classify_pending(db)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("流失原因判定异常 task_id=%s（不影响同步结果）", task_id)
+
     # 失败片 → 对象级日志（每片一条，便于任务台账定位）
     slice_fails = [(i, err) for i, err in enumerate(slice_errors) if err]
     for index, err in slice_fails:
