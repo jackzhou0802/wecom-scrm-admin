@@ -315,15 +315,6 @@
                 <option value="reach_spike">触达大增</option>
               </select>
             </div>
-            <div class="fl"><label>状态</label>
-              <select class="sel w140" id="moment-alert-status">
-                <option value="">全部状态</option>
-                <option value="0">待处置</option>
-                <option value="3">已认领</option>
-                <option value="1">已处理</option>
-                <option value="2">已忽略</option>
-              </select>
-            </div>
             <div class="fl"><label>关键字</label>
               <input class="inp w160" id="moment-alert-kw" placeholder="门店名/任务名关键字">
             </div>
@@ -340,9 +331,9 @@
             <table class="tbl">
               <thead><tr>
                 <th>数据日期</th><th>规则</th><th>门店/任务</th>
-                <th style="min-width:280px">预警说明</th><th>状态</th><th>操作</th>
+                <th style="min-width:200px">预警说明</th>
               </tr></thead>
-              <tbody id="tb-moment-alert"><tr><td colspan="6"><div class="empty">加载中…</div></td></tr></tbody>
+              <tbody id="tb-moment-alert"><tr><td colspan="4"><div class="empty">加载中…</div></td></tr></tbody>
             </table>
           </div>
           <div class="pager">
@@ -2851,7 +2842,7 @@
 
 <div id="msgwrap"></div>
 
-<script src="js/admin.js?v=20261207c"></script>
+<script src="js/admin.js?v=20261207d"></script>
 <script src="js/config-page.js?v=20261124c"></script>
 <script src="js/alert-board.js?v=20261207a"></script>
 </body>

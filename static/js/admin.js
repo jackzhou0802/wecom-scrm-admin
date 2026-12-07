@@ -2692,8 +2692,6 @@ async function loadMomentAlerts(p){
   var url = MOMENT_API + "/alerts?page=" + momentAlertPage + "&page_size=10";
   var rc = $("moment-alert-rule").value;
   if(rc) url += "&rule_code=" + rc;
-  var as = $("moment-alert-status").value;
-  if(as !== "") url += "&alert_status=" + as;
   var kw = $("moment-alert-kw").value.trim();
   if(kw) url += "&keyword=" + encodeURIComponent(kw);
   var ad = $("moment-alert-date").value;
@@ -2707,9 +2705,9 @@ async function loadMomentAlerts(p){
     $("moment-alert-prev").disabled = momentAlertPage <= 1;
     $("moment-alert-next").disabled = momentAlertPage >= momentAlertTotalPages;
     var s = data.summary || {};
+    /* 2026-12-07：朋友圈预警只做事后提醒，不做处置流转（无认领/处理/忽略） */
     $("moment-alert-summary").textContent = "预警汇总：共 " + (s.total || 0)
-      + " 条 · 未处理 " + (s.pending || 0) + " 条"
-      + "（发表率偏低 " + ((s.by_rule || {}).publish_low || 0)
+      + " 条（发表率偏低 " + ((s.by_rule || {}).publish_low || 0)
       + " / 触达骤降 " + ((s.by_rule || {}).reach_drop || 0)
       + " / 触达大增 " + ((s.by_rule || {}).reach_spike || 0) + "）";
     renderMomentAlertRows(data.items || []);
@@ -2726,31 +2724,22 @@ async function loadMomentAlerts(p){
 
 function renderMomentAlertRows(rows){
   var tb = $("tb-moment-alert");
-  window.__momentAlertRows = rows;
   if(!rows.length){
-    tb.innerHTML = '<tr><td colspan="6"><div class="empty">暂无预警记录——门店触达平稳，无发表率异常（每日 08:50 自动评估）</div></td></tr>';
+    tb.innerHTML = '<tr><td colspan="4"><div class="empty">暂无预警记录——门店触达平稳，无发表率异常（每日 08:50 自动评估）</div></td></tr>';
     return;
   }
-  tb.innerHTML = rows.map(function(a, i){
+  /* 2026-12-07：去除处置判断——只展示「是什么异常」，不提供认领/处理/忽略流转 */
+  tb.innerHTML = rows.map(function(a){
     var dimCell = a.moment_task_id
       ? "<div class='cell-main'>任务</div><div class='cell-sub'>" + esc(a.task_name || ("-#" + a.moment_task_id)) + "</div>"
       : "<div class='cell-main'>" + esc(a.store_name || "-") + "</div>";
-    /* V1.05：四态展示 + 处置操作走共用弹层（wecom:alert:handle 或 moment:create） */
-    var statusCell = alertDispTag(a.status, a.handled_by, a.handled_at);
-    var ops = alertDispOps(a.status, "wecom:moment:create", ["claim", "resolve", "ignore"], i);
     return "<tr>"
       + "<td>" + esc(String(a.alert_date || "")) + "</td>"
       + "<td>" + (MOMENT_ALERT_RULE_TAG[a.rule_code] || esc(a.rule_name || a.rule_code)) + "</td>"
       + "<td>" + dimCell + "</td>"
       + "<td><div class='cell-sub'>" + esc(a.detail || "") + "</div></td>"
-      + "<td>" + statusCell + "</td>"
-      + "<td>" + ops + "</td>"
       + "</tr>";
   }).join("");
-  bindDispButtons(tb, "moment", window.__momentAlertRows, function(a){
-    return (a.rule_name || a.rule_code) + "｜" + (a.alert_date || "")
-      + "｜" + (a.task_name ? "任务 " + a.task_name : (a.store_name || "-"));
-  }, loadMomentAlerts);
 }
 
 /* V1.05：ackMomentAlert 已由共用处置弹层（openAlertDisp）替代 */
@@ -2775,7 +2764,7 @@ $("btn-moment-alert-eval").onclick = evaluateMomentAlerts;
 $("btn-moment-alert-refresh").onclick = function(){ loadMomentAlerts(); };
 $("btn-moment-alert-search").onclick = function(){ momentAlertPage = 1; loadMomentAlerts(); };
 $("btn-moment-alert-reset").onclick = function(){
-  $("moment-alert-rule").value = ""; $("moment-alert-status").value = "";
+  $("moment-alert-rule").value = "";
   $("moment-alert-kw").value = ""; $("moment-alert-date").value = "";
   momentAlertPage = 1; loadMomentAlerts(); showMsg("预警筛选条件已重置");
 };
