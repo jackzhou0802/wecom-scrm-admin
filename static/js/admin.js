@@ -5267,6 +5267,140 @@ function sparkSVG(vals, w, h, color, dates, label){
     + '</svg>';
 }
 
+/* 多序列折线 SVG（门店看板：新增 / 流失 / 净新增 三条同轴；支持负值，含零线）
+   series: [{name, vals, color, dash}]  opt: {w, h, yfmt} */
+function multiTrendSVG(series, dates, opt){
+  if(!series || !series.length || !dates || dates.length < 2) return "";
+  opt = opt || {};
+  var W = opt.w || 1100, H = opt.h || 280;
+  var padL = 46, padR = 14, padT = 14, padB = 26;
+  var n = dates.length, i, j;
+  var all = [0];   /* 强制把 0 纳入值域：净新增为负时零线必须在画布内 */
+  for(i = 0; i < series.length; i++){
+    var sv = series[i].vals || [];
+    for(j = 0; j < sv.length; j++) all.push(Number(sv[j]) || 0);
+  }
+  var max = Math.max.apply(null, all), min = Math.min.apply(null, all);
+  if(max === min){ max = min + 1; }
+  /* 刻度用 1/2/5×10^k 整步长：直接拿 min/max 加留白会算出 1,661 / -151 这种看着像 bug 的刻度 */
+  function niceStep(span, count){
+    var raw = span / count;
+    var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var nz = raw / mag;
+    return (nz <= 1 ? 1 : nz <= 2 ? 2 : nz <= 5 ? 5 : 10) * mag;
+  }
+  var step0 = niceStep(max - min || 1, 4);
+  var top = Math.ceil(max / step0) * step0;
+  var bot = Math.floor(min / step0) * step0;
+  if(top === bot){ top = bot + step0; }
+  function X(k){ return padL + k * (W - padL - padR) / (n - 1); }
+  function Y(v){ return padT + (top - v) * (H - padT - padB) / (top - bot); }
+
+  /* 网格 + Y 轴刻度（整步长，从 top 递减到 bot） */
+  var grid = "", gi = 0, gv;
+  for(gv = top; gv >= bot - step0 * 1e-6; gv -= step0){
+    var gy = Y(gv).toFixed(1);
+    grid += '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '" stroke="var(--border-3)" stroke-width="1"' + (gi === 0 ? "" : ' stroke-dasharray="3,4"') + '/>';
+    grid += '<text x="' + (padL - 8) + '" y="' + (Number(gy) + 3.5).toFixed(1) + '" text-anchor="end" font-size="10" fill="var(--text-3)">' + fmtNum(Math.round(gv)) + '</text>';
+    gi++;
+  }
+  /* 零线：值域跨 0 时才画（净新增穿到线下 = 当日客户净流出） */
+  if(bot < 0 && top > 0){
+    var zy = Y(0).toFixed(1);
+    grid += '<line x1="' + padL + '" y1="' + zy + '" x2="' + (W - padR) + '" y2="' + zy + '" stroke="var(--text-3)" stroke-width="1.2"/>';
+  }
+
+  /* X 轴日期：点少全显示，点多按步长抽稀，避免糊成一团 */
+  var step = n <= 8 ? 1 : Math.ceil(n / 8);
+  var xlab = "";
+  for(i = 0; i < n; i += step){
+    xlab += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="var(--text-3)">' + esc(dates[i]) + '</text>';
+  }
+  if((n - 1) % step !== 0){
+    xlab += '<text x="' + X(n - 1).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="end" font-size="10" fill="var(--text-3)">' + esc(dates[n - 1]) + '</text>';
+  }
+
+  /* 各序列折线 + 末点 */
+  var paths = "";
+  for(i = 0; i < series.length; i++){
+    var s = series[i], pts = [], vals = s.vals || [];
+    for(j = 0; j < n; j++){
+      pts.push(X(j).toFixed(1) + "," + Y(Number(vals[j]) || 0).toFixed(1));
+    }
+    paths += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + s.color + '" stroke-width="' + (s.width || 2)
+      + '" stroke-linejoin="round" stroke-linecap="round"' + (s.dash ? ' stroke-dasharray="' + s.dash + '"' : "") + '/>';
+    paths += '<circle cx="' + X(n - 1).toFixed(1) + '" cy="' + Y(Number(vals[n - 1]) || 0).toFixed(1) + '" r="3" fill="' + s.color + '" stroke="#fff" stroke-width="1.2"/>';
+  }
+
+  /* 悬浮层：竖线 + 三条序列圆点（隐藏待定位）+ 全宽透明热区 */
+  var dots = "";
+  for(i = 0; i < series.length; i++){
+    dots += '<circle class="mt-dot" data-k="' + i + '" cx="-9" cy="-9" r="3.5" fill="' + series[i].color + '" stroke="#fff" stroke-width="1.4" opacity="0"/>';
+  }
+  var payload = series.map(function(s){ return (s.name || "") + ":" + (s.vals || []).join("|"); }).join(";");
+  var hover = '<line class="mt-guide" x1="-9" y1="' + padT + '" x2="-9" y2="' + (H - padB) + '" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>'
+    + dots
+    + '<rect class="mt-overlay" x="' + padL + '" y="' + padT + '" width="' + (W - padL - padR) + '" height="' + (H - padT - padB) + '" fill="transparent"'
+    + ' data-payload="' + esc(payload) + '" data-dates="' + esc(dates.join(",")) + '"'
+    + ' data-geo="' + padL + "," + padR + "," + padT + "," + padB + "," + W + "," + H + "," + top + "," + bot + '"/>';
+
+  return '<svg class="mt-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="'
+    + esc(series.map(function(s){ return s.name; }).join(" / ")) + '趋势图">'
+    + grid + xlab + paths + hover + '</svg>';
+}
+
+/* 多序列趋势悬浮：全局委托一次，命中 .mt-overlay 更新竖线/圆点/浮层数值 */
+var _mtTip = null;
+function _mtBindHover(){
+  if(_mtTip) return;
+  _mtTip = document.createElement("div");
+  _mtTip.className = "mt-tip";
+  document.body.appendChild(_mtTip);
+  document.addEventListener("mousemove", function(ev){
+    var t = ev.target;
+    if(!(t && t.classList && t.classList.contains("mt-overlay"))){
+      _mtTip.style.display = "none";
+      return;
+    }
+    var svg = t.ownerSVGElement;
+    if(!svg) return;
+    var dates = (t.getAttribute("data-dates") || "").split(",");
+    var geo = (t.getAttribute("data-geo") || "").split(",").map(Number);
+    var payload = (t.getAttribute("data-payload") || "").split(";");
+    var n = dates.length;
+    if(n < 2 || geo.length < 8) return;
+    var padL = geo[0], padR = geo[1], padT = geo[2], padB = geo[3], W = geo[4], H = geo[5], top = geo[6], bot = geo[7];
+    var rect = svg.getBoundingClientRect();
+    /* viewBox 宽高比被 preserveAspectRatio=none 拉伸，按屏幕实际宽度换算命中点 */
+    var ratio = W / rect.width;
+    var vx = (ev.clientX - rect.left) * ratio;
+    var idx = Math.round((vx - padL) * (n - 1) / (W - padL - padR));
+    if(idx < 0) idx = 0;
+    if(idx > n - 1) idx = n - 1;
+    var gx = (padL + idx * (W - padL - padR) / (n - 1)).toFixed(1);
+    var guide = svg.querySelector(".mt-guide");
+    if(guide){ guide.setAttribute("x1", gx); guide.setAttribute("x2", gx); guide.setAttribute("opacity", 0.75); }
+    var rows = ["<b>" + esc(dates[idx]) + "</b>"], htmlColor = [];
+    Array.prototype.forEach.call(svg.querySelectorAll(".mt-dot"), function(dot){
+      var k = Number(dot.getAttribute("data-k"));
+      var seg = payload[k] ? payload[k].split(":") : [];
+      var vals = (seg[1] || "").split("|");
+      var v = Number(vals[idx]) || 0;
+      var cy = (padT + (top - v) * (H - padT - padB) / (top - bot)).toFixed(1);
+      dot.setAttribute("cx", gx);
+      dot.setAttribute("cy", cy);
+      dot.setAttribute("opacity", 1);
+      rows.push((seg[0] || "") + " <b>" + fmtNum(v) + "</b>");
+    });
+    _mtTip.innerHTML = rows.join("<br>");
+    _mtTip.style.display = "block";
+    var lx = ev.clientX + 14, ly = ev.clientY + 14;
+    if(lx + _mtTip.offsetWidth > window.innerWidth - 8) lx = ev.clientX - _mtTip.offsetWidth - 14;
+    _mtTip.style.left = lx + "px";
+    _mtTip.style.top = ly + "px";
+  });
+}
+
 /* spark 趋势悬浮提示：全局委托一次绑定，命中 .spark-overlay 才显示 */
 var _sparkTip = null, _sparkActive = null;
 function _sparkHideSpark(svg){
@@ -5318,6 +5452,7 @@ function _sparkBindHover(){
   });
 }
 _sparkBindHover();
+_mtBindHover();
 
 /* ---------- 大趋势图（renderTrendChart / renderGroupTrendChart）悬浮交互 ----------
    全局委托一次绑定，命中 .trend-overlay 热区才生效；viewBox↔屏幕坐标按 getBoundingClientRect
@@ -5524,18 +5659,36 @@ function renderStoreDetail(it, name, data){
       + '<div class="kpi-num">' + esc(k.num) + '</div>'
       + '<div class="kpi-sub">' + esc(k.sub2) + badge + '</div></div>';
   }).join("");
-  /* 区间趋势（独立门店页放大呈现；后端未带 trend 时整卡隐藏） */
+  /* 区间趋势（独立门店页放大呈现；后端未带 trend 时整卡隐藏）
+     2026-12-07：客户侧由「新增单线」升级为「新增 / 流失 / 净新增」三线同轴，
+     净新增 = 新增 − 流失（可为负，图中带零线）；群消息数保留原迷你图 */
   var sparkHtml = "";
   if(it.trend && it.trend.length > 1){
     var nc = it.trend.map(function(p){ return p.new_contact || 0; });
+    var loss = it.trend.map(function(p){ return p.negative_feedback || 0; });
+    var net = it.trend.map(function(p, i){ return (nc[i] || 0) - (loss[i] || 0); });
     var mg = it.trend.map(function(p){ return p.msg_total || 0; });
     var dates = it.trend.map(function(p){ return String(p.stat_date).slice(5); });
+    var sumNc = nc.reduce(function(a, b){ return a + b; }, 0);
+    var sumLoss = loss.reduce(function(a, b){ return a + b; }, 0);
     sparkHtml = '<div class="card" style="margin-top:12px">'
-      + '<div class="card-hd"><div class="card-title">' + (isRange ? "区间趋势" : "近 7 日趋势")
-      + '<small>' + esc(dates[0]) + ' ~ ' + esc(dates[dates.length - 1]) + '，缺统计日按 0 计</small></div></div>'
+      + '<div class="card-hd"><div class="card-title">客户流入流出趋势'
+      + '<small>' + esc(dates[0]) + ' ~ ' + esc(dates[dates.length - 1])
+      + '，三条曲线同轴；净新增 = 新增 − 流失（可为负，零线以下即净流出）；缺统计日按 0 计</small></div></div>'
+      + '<div class="mt-wrap">'
+      + multiTrendSVG([
+          { name: "新增客户", vals: nc, color: "var(--primary)", width: 2 },
+          { name: "流失客户", vals: loss, color: "var(--danger)", width: 2, dash: "5,3" },
+          { name: "净新增", vals: net, color: "var(--success)", width: 1.6, dash: "2,4" }
+        ], dates, { w: 1100, h: 280 })
+      + '</div>'
+      + '<div class="mt-legend">'
+      + '<span><i style="border-color:var(--primary)"></i>新增客户 <b>' + fmtNum(sumNc) + '</b></span>'
+      + '<span><i style="border-color:var(--danger);border-top-style:dashed"></i>流失客户 <b>' + fmtNum(sumLoss) + '</b></span>'
+      + '<span><i style="border-color:var(--success)"></i>净新增 <b>' + fmtNum(sumNc - sumLoss) + '</b></span>'
+      + '<span class="mt-legend-hint">合计为区间内逐日加总</span>'
+      + '</div>'
       + '<div class="store-spark-row">'
-      + '<div class="spark-block"><div class="spark-hd">新增客户 <b>' + fmtNum(nc[nc.length - 1]) + '</b></div>'
-      + sparkSVG(nc, 420, 80, "var(--primary)", dates, "新增客户") + '</div>'
       + '<div class="spark-block"><div class="spark-hd">群消息数 <b>' + fmtNum(mg[mg.length - 1]) + '</b></div>'
       + sparkSVG(mg, 420, 80, "var(--text-3)", dates, "群消息数") + '</div>'
       + '</div></div>';
