@@ -5,6 +5,7 @@
 
 | 日期 | main commit | release 目录 | 前端 v= | 验证 | 操作人 |
 |---|---|---|---|---|---|
+| 2026-12-07 | acc9e4c（fix/store-trend-responsive：三线趋势图 viewBox 按容器实测宽度 1:1 渲染 + getScreenCTM 反变换 hover 跟手 + 竖线连续跟随 + 移出清零） | releases/20261207-1356 | 20261207e(css/js/alert-board) | healthz 200 / is-active active / 新 PID 331225（13:57:11 启动） / /api/v1/auth/me 401 / 静态 4 资源 200 / md5 3/3 一致（LF 基准，差值 2849/869/9616 = 各自行数，无 CRLF 残留）/ 线上 index v= = main v= / stderr 零 Traceback / 8 个定时任务按原时间注册 / RUNNING=0 / 备份 backup_20261207-1356.tar.gz / 纯前端无 alembic | 小周 |
 | 2026-12-07 | f5859f5（8d06b20 feat/store-inflow-outflow-trend 门店三线趋势 + f5859f5 fix/moment-alert-no-disposition 朋友圈预警去处置） | releases/20261207-1156 | 20261207d(js)/20261207c(css) | healthz 200 / is-active active / 新 PID 327712（11:55:33 启动） / /api/v1/auth/me 401 / 静态 4 资源 200 / md5 3/3 一致（LF 基准，差值=行数确认无 CRLF 残留）/ 线上 index v= = main v= / stderr 零 Traceback / 8 个定时任务按原时间注册 / RUNNING=0 / 备份 backup_20261207-1156.tar.gz / 纯前端无 alembic | 小周 |
 | 2026-12-07 | 4496b55（459393b 弹窗自适应 fix/modal-responsive + 4496b55 看板/大屏自适应 fix/alert-board-responsive） | releases/20261207-1056 | 20261207b | healthz 200 / is-active active / 新 PID 325373（10:57:25 启动） / /api/v1/auth/me 401（鉴权守卫正常）/ 静态 4 资源 200 / md5 4/4 一致（LF 基准）/ 线上 index v= = main v= / stderr 零 Traceback / 8 个定时任务按原时间注册 / RUNNING=0 / 备份 backup_w47_20261207-1056.tar.gz / 纯前端改动无 alembic | 小周 |
 | 2026-12-05 | 4173997（ff96861 feat/alert-board-screen 预警大屏独立菜单+全屏+规则命中分布 + ddd0746 版本号 + 4173997 发布说明） | releases/20261205-0005 | 20261204h | healthz 200 / is-active active / 新 PID 246588 / alert-board/cards 401（非 404）/ 静态 4 资源 200 / md5 4/4 一致 / static diff 仅 admin.css+index.html+admin.js+alert-board.js / 线上含 page-alertscreen+alertwall+abRenderDist / stderr 零 Traceback / RUNNING=0 / 备份 backup_alert_screen_20261205-0005.tar.gz | 小周 |
@@ -16,7 +17,7 @@
 
 ## 待发布（合并入 main 但未上线的 commit）
 
-（无。main = f5859f5 已全部上线至 releases/20261207-1156。）
+（无。main = acc9e4c 已全部上线至 releases/20261207-1356。）
 
 ## 发布前置动作（2026-12-04 W49）
 
