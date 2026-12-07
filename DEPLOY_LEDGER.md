@@ -5,6 +5,7 @@
 
 | 日期 | main commit | release 目录 | 前端 v= | 验证 | 操作人 |
 |---|---|---|---|---|---|
+| 2026-12-07 | 4496b55（459393b 弹窗自适应 fix/modal-responsive + 4496b55 看板/大屏自适应 fix/alert-board-responsive） | releases/20261207-1056 | 20261207b | healthz 200 / is-active active / 新 PID 325373（10:57:25 启动） / /api/v1/auth/me 401（鉴权守卫正常）/ 静态 4 资源 200 / md5 4/4 一致（LF 基准）/ 线上 index v= = main v= / stderr 零 Traceback / 8 个定时任务按原时间注册 / RUNNING=0 / 备份 backup_w47_20261207-1056.tar.gz / 纯前端改动无 alembic | 小周 |
 | 2026-12-05 | 4173997（ff96861 feat/alert-board-screen 预警大屏独立菜单+全屏+规则命中分布 + ddd0746 版本号 + 4173997 发布说明） | releases/20261205-0005 | 20261204h | healthz 200 / is-active active / 新 PID 246588 / alert-board/cards 401（非 404）/ 静态 4 资源 200 / md5 4/4 一致 / static diff 仅 admin.css+index.html+admin.js+alert-board.js / 线上含 page-alertscreen+alertwall+abRenderDist / stderr 零 Traceback / RUNNING=0 / 备份 backup_alert_screen_20261205-0005.tar.gz | 小周 |
 | 2026-12-04 | fbeb39d（f9b8c76 统一预警看板 + a03e720 CSS 版本号 + 0fcbe47 枚举口径 + fbeb39d docstring） | releases/20261204-1710 | 20261204g | healthz 200 / alert-board 三端点 401（非 404）/ 静态 4 资源 200 / md5 22+1 文件全一致 / static diff 仅 admin.css+index.html+admin.js+新增 alert-board.js / 9 卡全返回 / oper-types 18 种 alerted=(2,4,21) / 规则 3 记录已插并评估命中（11-15 门店58 SUM=63>50）/ 8 个定时任务按原时间注册 / stderr 零 Traceback / RUNNING=0 | 小周 |
 | 2026-12-04 | a6b0502（99ead39 feat/loss-detail-handover-tag） | releases/20261204-1450 | 20261204c | healthz 200 / loss-detail 401 / static diff 仅 index.html+admin.js / QA MySQL 交接标注 7/7 + 新增口径 10/10 PASS / stderr 无异常 / RUNNING=0 | 小周 |
@@ -14,7 +15,7 @@
 
 ## 待发布（合并入 main 但未上线的 commit）
 
-（无。main = 4173997 已全部上线至 releases/20261205-0005。）
+（无。main = 4496b55 已全部上线至 releases/20261207-1056。）
 
 ## 发布前置动作（2026-12-04 W49）
 

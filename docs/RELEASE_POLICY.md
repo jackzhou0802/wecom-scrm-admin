@@ -66,7 +66,58 @@ cat DEPLOY_LEDGER.md | head -5          # 最新发布记录对照
 
 **前端版本号强制 bump**：每次改 `static/` 下任何文件，`index.html` 的 `?v=` 必须递增（格式 `YYYYMMDD+字母`，同日多次发布字母递增：a→b→c…）。两个人同天都发 = 后发的字母必须更大。**不改版本号 = 用户浏览器缓存旧文件 = 白发**。
 
-## 三、发布流程（固化 7 步，缺一不可）
+## 三、标准部署 SOP（每次部署照这条链路走，一步不跳）
+
+> 这条链路是硬约束：**拉分支 → 本地完成并自验证 → 合并 main → 发布**。任何一次线上变更都必须留下分支和 commit，禁止在服务器上直接改文件、禁止在 main 上直接改代码再发布（这样出了事无法回滚到「上一个已知好」的代码点）。
+
+### 3.1 链路总览
+
+| 阶段 | 动作 | 产出 / 门禁 |
+|---|---|---|
+| **A 开分支** | `git fetch origin` → `git pull --rebase origin main` → `git checkout -b fix/<主题>` | 分支基于最新 main；工作区干净 |
+| **B 本地完成** | 改代码 → 自验证（`node --check`、无头 Chrome 多宽度截图、QA MySQL 测试） | 自验证全绿才允许提交 |
+| **C 合并** | 分支 push → 合入 main（`--ff-only` 或 no-ff）→ push main | `git log --oneline origin/main` 能看到该 commit |
+| **D 发布** | 构建 release → 切换 → 重启 → 冒烟 → 记账 | 7 步见 3.5；台账 + 发布说明 + 记忆三条都写 |
+
+### 3.2 阶段 A：拉分支（一条命令组）
+
+```bash
+cd <repo> && git branch --show-current && git status --short   # 必须干净
+git fetch origin && git pull --rebase origin main
+git checkout -b fix/<主题>       # 或 feat/ docs/
+```
+
+- 分支名短英文：`fix/modal-responsive`、`feat/alert-board-screen`。
+- **一台电脑一个分支**，换机器先收工推送（第〇节）。
+
+### 3.3 阶段 B：本地完成 + 自验证（发布前的最后一道闸）
+
+| 改动类型 | 必做自验证 |
+|---|---|
+| JS（`static/js/*.js`） | `node --check <file>`，每个改过的文件都过一遍 |
+| 前端布局 / 响应式 | 无头 Chrome 至少 **1366 / 1024 / 768** 三档截图，逐张看图确认无裁切、无重叠、无文字挤压（不是「代码看着对」就算） |
+| Python / 接口 | 服务器 QA MySQL 跑测试（`SCRM_TEST_DATABASE_URL` + `tests._qa_db_hook`），禁 SQLite |
+| 改了 `static/` 任何文件 | `index.html` 的 `?v=` 必须 bump（同日多次 a→b→c，让浏览器缓存失效） |
+
+```bash
+# 响应式自验证骨架
+"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --hide-scrollbars \
+  --window-size=1024,900 --screenshot=/tmp/x-1024.png "file:///<harness>.html"
+```
+
+> harness 页技巧：把要验证的 DOM 片段 + 真实 CSS 抽成单文件 HTML，再用 `<style>` 强制展开 hover 元素（`opacity:1!important;visibility:visible!important`），否则静态截图看不到悬浮按钮是否重叠。
+
+### 3.4 阶段 C：合并 main
+
+```bash
+git add -A && git commit -m "fix: 一句话说明（正文列根因，不列过程）"
+git push -u origin fix/<主题>
+git checkout main && git pull --rebase origin main
+git merge --ff-only fix/<主题>     # 线性历史；冲突时回分支用 merge origin/main 解，不在 main 上试
+git push origin main
+```
+
+### 3.5 阶段 D：发布 7 步（缺一不可）
 
 **发布前提**：功能已合入 main 并 push；已写 `docs/RELEASE_日期_主题.md` 发布说明（含：叠加文件清单、部署步骤、验收清单）。**谁合并谁发布**，不代发。
 
@@ -77,13 +128,17 @@ cat DEPLOY_LEDGER.md | head -5          # 最新发布记录对照
 3. **构建 release**：
    - `sudo mkdir -p releases/<新目录名> && sudo cp -aL current/. releases/<新目录名>/`——**必须 `-aL`**（`cp -a` 不解引用软链，会做出指向旧 release 的假目录）。
    - 清 `__pycache__`；确认属主 `svc-wecom`。
+   - **两阶段脚本化**：stage1（构建 + md5 对照 + 备份 + RUNNING 守卫，只读不改线上）、stage2（切换 + 重启 + 冒烟）。脚本写本地文件 → `sed -i 's/\r$//'` → `scp` 到 `/tmp` → `ssh "sudo -n bash /tmp/stageN.sh"`。**禁止把多行脚本塞进 ssh heredoc**（引号多层转义必踩坑）。
 4. **叠加发布件**：
    - 暂存文件放**独立子目录**（如 `/tmp/w<编号>_install/`），**禁止用 `/tmp/index.html` 这类通用文件名**——会被其他用途的同名文件覆盖（12-04 事故根源）。
    - `sudo install -o svc-wecom -g svc-wecom -m 644 <暂存> <目标>` 逐文件安装。
    - **md5 基准用本地暂存文件**：本地 `md5sum` 与服务器 `md5sum` 输出对照，禁止服务器 `/tmp` 自比自（基线覆盖事故教训）。
 5. **static 四道门**（改了 static 才需要）：`node --check` → 整文件加载冒烟（ERRS 为空）→ 交互回归 → 线上拉回归一比对（零「服务器独有」文件）。发布前先备份 tarball。
-6. **切换 + 重启 + 验证**：`ln -sfn` 切 current → 授权后 `systemctl restart` → 验证：`is-active`、healthz 200（**服务器本地 curl 127.0.0.1**，外部 curl 会被网关劫持）、新 PID、static `v=` 已变、关键 API 返回 401（路由挂载正常）、`logs/stderr.log` 无 Traceback。
-7. **记账**：更新 `DEPLOY_LEDGER.md` 并 push；发布说明文档标记「已部署」。
+6. **切换 + 重启 + 验证**：`ln -sfn` 切 current → 授权后 `systemctl restart` → 验证：`is-active`、healthz 200（**服务器本地 curl 127.0.0.1**，外部 curl 会被网关劫持）、新 PID、static `v=` 已变、**真实存在的受保护接口返回 401**（如 `/api/v1/auth/me`；随便挑的路由返回 404 是路径错，不能当鉴权通过）、`logs/stderr.log` 无 Traceback、定时任务条数与注册时间符合预期。
+7. **记账（三条都要写，缺一条下次必忘）**：
+   - `DEPLOY_LEDGER.md` 追加一行（日期 / main commit / release 目录 / v= / 验证摘要 / 操作人）；
+   - 发布说明 `docs/RELEASE_日期_主题.md` 标记验收结果；
+   - 工作区记忆 `.workbuddy/memory/YYYY-MM-DD.md` 记线上现状（current 指向、PID、v=、回滚命令）。
 
 **回滚预案**（发布前必须先备份）：`sudo tar czf releases/backup_<编号>.tar.gz -C <旧release> <变更文件>`；出问题 `ln -sfn releases/<旧目录> current` + 重启。
 
@@ -94,7 +149,7 @@ cat DEPLOY_LEDGER.md | head -5          # 最新发布记录对照
 3. **env 变更**：先备份（`conf/.env.bak_<用途>_<日期>`），改完 diff 确认；涉及增量暂停的必须在收尾时恢复并重启生效（进程只在启动时读 env）。
 4. **权限点**：新增 `system_role_perm` 记录须在**重启后**补录。
 5. **测试**：一律服务器 QA MySQL（`wecom_admin_qa_roleperm`），禁止 SQLite；测试编号先 `ls tests/` 防撞号。
-6. **CRLF**：Windows 开发的发布件先 `tr -d '\r'` 规整为 LF 再上服务器；比 CR 用 `tr -cd '\r' | wc -c`。
+6. **CRLF**：Windows 开发的发布件先 `tr -d '\r'`（或 `sed 's/\r$//'`）规整为 LF 再上服务器。**验证换行别看 `grep -c $'\r'`——Git Bash 下它对 CRLF 文件会把每行都算命中，结果永远等于总行数**；用换算可靠：`wc -c` 转换前后差值 == 行数即已转 LF，或 `head -c 100 f | od -c` 直看 `\n`。
 7. **敏感信息**：密码/token 不进 git、不进对话；`.env` 永不入库。
 
 ## 五、每日自检（30 秒）

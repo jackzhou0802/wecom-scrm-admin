@@ -1,0 +1,2 @@
+# Windows 机器上 core.autocrlf=true 会把 .sh 检出成 CRLF，传到 Linux 直接报 "$'\r': command not found"
+*.sh text eol=lf
