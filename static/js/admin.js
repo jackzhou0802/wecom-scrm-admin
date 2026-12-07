@@ -5261,8 +5261,11 @@ function sparkSVG(vals, w, h, color, dates, label){
 function multiTrendSVG(series, dates, opt){
   if(!series || !series.length || !dates || dates.length < 2) return "";
   opt = opt || {};
-  var W = opt.w || 1100, H = opt.h || 280;
-  var padL = 46, padR = 14, padT = 14, padB = 26;
+  var W = Math.max(300, Number(opt.w) || 1100), H = Math.max(180, Number(opt.h) || 280);
+  /* viewBox 宽 = 容器实测像素宽（调用方传入）→ 图形 1:1 渲染，文字不缩放、hover 坐标可直接换算。
+     字号与左边距随宽度收缩，窄屏不把 Y 轴标签挤掉。 */
+  var FS = W < 560 ? 10 : 11;
+  var padL = W < 560 ? 36 : 48, padR = 12, padT = 12, padB = 24;
   var n = dates.length, i, j;
   var all = [0];   /* 强制把 0 纳入值域：净新增为负时零线必须在画布内 */
   for(i = 0; i < series.length; i++){
@@ -5290,7 +5293,7 @@ function multiTrendSVG(series, dates, opt){
   for(gv = top; gv >= bot - step0 * 1e-6; gv -= step0){
     var gy = Y(gv).toFixed(1);
     grid += '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '" stroke="var(--border-3)" stroke-width="1"' + (gi === 0 ? "" : ' stroke-dasharray="3,4"') + '/>';
-    grid += '<text x="' + (padL - 8) + '" y="' + (Number(gy) + 3.5).toFixed(1) + '" text-anchor="end" font-size="10" fill="var(--text-3)">' + fmtNum(Math.round(gv)) + '</text>';
+    grid += '<text x="' + (padL - 6) + '" y="' + (Number(gy) + 3.5).toFixed(1) + '" text-anchor="end" font-size="' + FS + '" fill="var(--text-3)">' + fmtNum(Math.round(gv)) + '</text>';
     gi++;
   }
   /* 零线：值域跨 0 时才画（净新增穿到线下 = 当日客户净流出） */
@@ -5299,15 +5302,18 @@ function multiTrendSVG(series, dates, opt){
     grid += '<line x1="' + padL + '" y1="' + zy + '" x2="' + (W - padR) + '" y2="' + zy + '" stroke="var(--text-3)" stroke-width="1.2"/>';
   }
 
-  /* X 轴日期：点少全显示，点多按步长抽稀，避免糊成一团 */
+  /* X 轴日期：点少全显示，点多按步长抽稀。
+     首尾用 start/end 锚点贴住绘图区边界，避免 middle 居中时首尾文字被卡片边裁掉（768 宽下 "12-06" 会被切半）。 */
   var step = n <= 8 ? 1 : Math.ceil(n / 8);
   var xlab = "";
-  for(i = 0; i < n; i += step){
-    xlab += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="var(--text-3)">' + esc(dates[i]) + '</text>';
+  function xl(x, anchor, txt){
+    return '<text x="' + (x).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="' + anchor + '" font-size="' + FS + '" fill="var(--text-3)">' + esc(txt) + '</text>';
   }
-  if((n - 1) % step !== 0){
-    xlab += '<text x="' + X(n - 1).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="end" font-size="10" fill="var(--text-3)">' + esc(dates[n - 1]) + '</text>';
+  for(i = 0; i < n - 1; i += step){
+    if(i === 0){ xlab += xl(padL, "start", dates[0]); continue; }
+    xlab += xl(X(i), "middle", dates[i]);
   }
+  xlab += xl(W - padR, "end", dates[n - 1]);
 
   /* 各序列折线 + 末点 */
   var paths = "";
@@ -5329,7 +5335,7 @@ function multiTrendSVG(series, dates, opt){
   var payload = series.map(function(s){ return (s.name || "") + ":" + (s.vals || []).join("|"); }).join(";");
   var hover = '<line class="mt-guide" x1="-9" y1="' + padT + '" x2="-9" y2="' + (H - padB) + '" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3,3" opacity="0"/>'
     + dots
-    + '<rect class="mt-overlay" x="' + padL + '" y="' + padT + '" width="' + (W - padL - padR) + '" height="' + (H - padT - padB) + '" fill="transparent"'
+    + '<rect class="mt-overlay" x="' + padL + '" y="' + padT + '" width="' + (W - padL - padR) + '" height="' + (H - padT - padB) + '" fill="transparent" pointer-events="all"'
     + ' data-payload="' + esc(payload) + '" data-dates="' + esc(dates.join(",")) + '"'
     + ' data-geo="' + padL + "," + padR + "," + padT + "," + padB + "," + W + "," + H + "," + top + "," + bot + '"/>';
 
@@ -5339,7 +5345,17 @@ function multiTrendSVG(series, dates, opt){
 }
 
 /* 多序列趋势悬浮：全局委托一次，命中 .mt-overlay 更新竖线/圆点/浮层数值 */
-var _mtTip = null;
+var _mtTip = null, _mtActiveSvg = null;
+/* 鼠标离开图表：竖线与圆点必须收回去，否则残留一根虚线挂在图上 */
+function _mtClear(){
+  if(!_mtActiveSvg) return;
+  var g = _mtActiveSvg.querySelector(".mt-guide");
+  if(g) g.setAttribute("opacity", 0);
+  Array.prototype.forEach.call(_mtActiveSvg.querySelectorAll(".mt-dot"), function(d){
+    d.setAttribute("opacity", 0);
+  });
+  _mtActiveSvg = null;
+}
 function _mtBindHover(){
   if(_mtTip) return;
   _mtTip = document.createElement("div");
@@ -5348,6 +5364,7 @@ function _mtBindHover(){
   document.addEventListener("mousemove", function(ev){
     var t = ev.target;
     if(!(t && t.classList && t.classList.contains("mt-overlay"))){
+      _mtClear();
       _mtTip.style.display = "none";
       return;
     }
@@ -5359,24 +5376,36 @@ function _mtBindHover(){
     var n = dates.length;
     if(n < 2 || geo.length < 8) return;
     var padL = geo[0], padR = geo[1], padT = geo[2], padB = geo[3], W = geo[4], H = geo[5], top = geo[6], bot = geo[7];
-    var rect = svg.getBoundingClientRect();
-    /* viewBox 宽高比被 preserveAspectRatio=none 拉伸，按屏幕实际宽度换算命中点 */
-    var ratio = W / rect.width;
-    var vx = (ev.clientX - rect.left) * ratio;
+    /* 屏幕坐标 → viewBox 坐标：用 SVG 自己的 CTM 反变换。
+       原来按 W/rect.width 线性换算，一旦视图盒被缩放/居中（preserveAspectRatio 生效），
+       绘制区存在水平偏移，竖线会整体偏到光标一侧，表现为「不跟随鼠标」。 */
+    var mtx = svg.getScreenCTM();
+    if(!mtx) return;
+    var pt = svg.createSVGPoint();
+    pt.x = ev.clientX;
+    pt.y = ev.clientY;
+    var vx = pt.matrixTransform(mtx.inverse()).x;
     var idx = Math.round((vx - padL) * (n - 1) / (W - padL - padR));
     if(idx < 0) idx = 0;
     if(idx > n - 1) idx = n - 1;
-    var gx = (padL + idx * (W - padL - padR) / (n - 1)).toFixed(1);
+    /* 竖线连续跟随光标（不是吸附到数据点）：1600 屏点距可达 240px，
+       吸附会让竖线离光标差出近一格，用起来像「不跟手」。数值仍取最近数据点。 */
+    var gxNum = Math.min(W - padR, Math.max(padL, vx));
+    var gx = gxNum.toFixed(1);
+    if(_mtActiveSvg && _mtActiveSvg !== svg) _mtClear();
+    _mtActiveSvg = svg;
     var guide = svg.querySelector(".mt-guide");
     if(guide){ guide.setAttribute("x1", gx); guide.setAttribute("x2", gx); guide.setAttribute("opacity", 0.75); }
-    var rows = ["<b>" + esc(dates[idx]) + "</b>"], htmlColor = [];
+    var rows = ["<b>" + esc(dates[idx]) + "</b>"];
+    /* 圆点钉在最近数据点上（cx = X(idx)），竖线连续跟手，两者不混：圆点悬空会误导读数 */
+    var dotX = (padL + idx * (W - padL - padR) / (n - 1)).toFixed(1);
     Array.prototype.forEach.call(svg.querySelectorAll(".mt-dot"), function(dot){
       var k = Number(dot.getAttribute("data-k"));
       var seg = payload[k] ? payload[k].split(":") : [];
       var vals = (seg[1] || "").split("|");
       var v = Number(vals[idx]) || 0;
       var cy = (padT + (top - v) * (H - padT - padB) / (top - bot)).toFixed(1);
-      dot.setAttribute("cx", gx);
+      dot.setAttribute("cx", dotX);
       dot.setAttribute("cy", cy);
       dot.setAttribute("opacity", 1);
       rows.push((seg[0] || "") + " <b>" + fmtNum(v) + "</b>");
@@ -5385,9 +5414,48 @@ function _mtBindHover(){
     _mtTip.style.display = "block";
     var lx = ev.clientX + 14, ly = ev.clientY + 14;
     if(lx + _mtTip.offsetWidth > window.innerWidth - 8) lx = ev.clientX - _mtTip.offsetWidth - 14;
+    if(ly + _mtTip.offsetHeight > window.innerHeight - 8) ly = ev.clientY - _mtTip.offsetHeight - 14;
     _mtTip.style.left = lx + "px";
     _mtTip.style.top = ly + "px";
   });
+}
+
+/* ---------- 三线趋势图：按容器实测宽度重建（1:1 viewBox，窗口缩放自动跟随） ---------- */
+var _mtState = null, _mtLastW = 0, _mtRO = null, _mtResizeBound = false;
+function _mtRender(force){
+  var box = document.getElementById("store-mt-wrap");
+  if(!box || !_mtState) return;
+  var w = Math.floor(box.clientWidth || 0);
+  if(w < 60) return;                 /* 页面未显示：等尺寸定稿后再画 */
+  if(!force && box.firstChild && Math.abs(w - _mtLastW) < 8) return;
+  _mtLastW = w;
+  var h = Math.round(w * 0.28);
+  if(h < 200) h = 200;
+  if(h > 320) h = 320;
+  box.innerHTML = multiTrendSVG(_mtState.series, _mtState.dates, { w: w, h: h });
+}
+function _mtWire(){
+  var box = document.getElementById("store-mt-wrap");
+  if(!box) return;
+  _mtLastW = 0;
+  _mtRender(true);
+  /* 首次渲染可能发生在视口/字体尚未定稿时（量到的是过渡宽度），下一帧与 load 后各补一次，
+     保证首屏量到的是最终容器宽；不依赖单一测量时机。 */
+  if(window.requestAnimationFrame) requestAnimationFrame(function(){ _mtRender(true); });
+  setTimeout(function(){ _mtRender(false); }, 60);
+  if(typeof window.ResizeObserver === "function"){
+    if(_mtRO) _mtRO.disconnect();
+    _mtRO = new ResizeObserver(function(){
+      var w = Math.floor(box.clientWidth || 0);
+      if(w < 60) return;
+      if(Math.abs(w - _mtLastW) >= 8) _mtRender(true);
+    });
+    _mtRO.observe(box);
+  }
+  if(!_mtResizeBound){
+    _mtResizeBound = true;
+    window.addEventListener("resize", function(){ _mtRender(false); });
+  }
 }
 
 /* spark 趋势悬浮提示：全局委托一次绑定，命中 .spark-overlay 才显示 */
@@ -5620,6 +5688,7 @@ async function loadStoreDetail(deptId){
 function renderStoreDetail(it, name, data){
   var wrap = $("store-an-wrap");
   if(!it){
+    _mtState = null;   /* 清空，防止 ResizeObserver 用上一家门店的数据重绘 */
     wrap.innerHTML = '<div class="empty" style="padding:40px 0">「' + esc(name) + '」暂无门店数据——请先执行成员统计/群统计同步（T-1 口径，当日数据次日落库）</div>';
     return;
   }
@@ -5660,17 +5729,20 @@ function renderStoreDetail(it, name, data){
     var dates = it.trend.map(function(p){ return String(p.stat_date).slice(5); });
     var sumNc = nc.reduce(function(a, b){ return a + b; }, 0);
     var sumLoss = loss.reduce(function(a, b){ return a + b; }, 0);
+    /* 图不在这里拼：插入 DOM 后按容器实测宽度重建（见 _mtRender），保证 viewBox 与像素 1:1 */
+    _mtState = {
+      series: [
+        { name: "新增客户", vals: nc, color: "var(--primary)", width: 2 },
+        { name: "流失客户", vals: loss, color: "var(--danger)", width: 2, dash: "5,3" },
+        { name: "净新增", vals: net, color: "var(--success)", width: 1.6, dash: "2,4" }
+      ],
+      dates: dates
+    };
     sparkHtml = '<div class="card" style="margin-top:12px">'
       + '<div class="card-hd"><div class="card-title">客户流入流出趋势'
       + '<small>' + esc(dates[0]) + ' ~ ' + esc(dates[dates.length - 1])
       + '，三条曲线同轴；净新增 = 新增 − 流失（可为负，零线以下即净流出）；缺统计日按 0 计</small></div></div>'
-      + '<div class="mt-wrap">'
-      + multiTrendSVG([
-          { name: "新增客户", vals: nc, color: "var(--primary)", width: 2 },
-          { name: "流失客户", vals: loss, color: "var(--danger)", width: 2, dash: "5,3" },
-          { name: "净新增", vals: net, color: "var(--success)", width: 1.6, dash: "2,4" }
-        ], dates, { w: 1100, h: 280 })
-      + '</div>'
+      + '<div class="mt-wrap" id="store-mt-wrap"></div>'
       + '<div class="mt-legend">'
       + '<span><i style="border-color:var(--primary)"></i>新增客户 <b>' + fmtNum(sumNc) + '</b></span>'
       + '<span><i style="border-color:var(--danger);border-top-style:dashed"></i>流失客户 <b>' + fmtNum(sumLoss) + '</b></span>'
@@ -5689,6 +5761,8 @@ function renderStoreDetail(it, name, data){
     + '</div>'
     + sparkHtml
     + storeBlocksHtml();
+  /* DOM 就绪后按容器实际宽度绘制趋势图；宽度变化由 ResizeObserver 接管重绘 */
+  _mtWire();
 }
 
 /* —— 区间筛选事件 —— */

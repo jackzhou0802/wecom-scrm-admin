@@ -452,8 +452,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .spark-hd b{color:var(--text-1);font-variant-numeric:tabular-nums}
 .spark-block svg{display:block}
 /* 多序列趋势（门店看板：新增 / 流失 / 净新增 三线同轴，2026-12-07） */
-.mt-wrap{margin-top:10px}
-.mt-svg{display:block;width:100%;height:auto;max-height:340px}
+.mt-wrap{margin-top:10px;overflow:hidden;width:100%;max-width:100%;min-width:0}
+.mt-svg{display:block;width:100%;max-width:100%;height:auto}
 .mt-legend{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text-2)}
 .mt-legend span{display:inline-flex;align-items:center;gap:6px}
 .mt-legend i{display:inline-block;width:16px;border-top-width:2px;border-top-style:solid}
