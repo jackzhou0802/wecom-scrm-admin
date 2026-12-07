@@ -501,7 +501,7 @@ tr.audit-detail td{background:var(--page-bg);font-size:12px;white-space:normal;w
 .ab-group-name{font-size:13px;font-weight:600;color:var(--text-1);display:flex;align-items:center;gap:8px}
 .ab-group-name::before{content:"";width:4px;height:12px;border-radius:2px;background:var(--primary-light-8);flex:none}
 .ab-group-cnt{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
-.ab-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.ab-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:12px}
 
 /* 卡片：复用 .card（白底/圆角/阴影），本类只加布局与 hover 反馈 */
 .ab-card{position:relative;overflow:hidden;padding:14px 14px 12px 18px;cursor:pointer;
@@ -515,15 +515,15 @@ tr.audit-detail td{background:var(--page-bg);font-size:12px;white-space:normal;w
 .ab-card.ab-zero{opacity:.6}
 .ab-card.ab-zero:hover,.ab-card.ab-zero:focus-visible{opacity:.92}
 
-.ab-hd{display:flex;align-items:center;gap:8px;padding-right:104px}
-.ab-name{font-size:14px;font-weight:600;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ab-hd{display:flex;align-items:flex-start;gap:8px}
+.ab-name{font-size:14px;font-weight:600;color:var(--text-1);flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.35}
 .ab-lv-tag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-tag);font-size:11px;border:1px solid;white-space:nowrap;flex:none}
 .ab-lv-high .ab-lv-tag,.ab-lv-tag-high{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger)}
 .ab-lv-mid .ab-lv-tag,.ab-lv-tag-mid{background:var(--warning-bg);border-color:var(--warning-border);color:var(--warning)}
 .ab-lv-low .ab-lv-tag,.ab-lv-tag-low{background:var(--primary-light-9);border-color:var(--primary-light-8);color:var(--primary)}
 .ab-meta{margin-top:6px;font-size:12px;color:var(--text-3)}
 
-.ab-num-row{display:flex;align-items:baseline;gap:8px;margin-top:10px}
+.ab-num-row{display:flex;align-items:baseline;gap:8px;margin-top:10px;flex-wrap:wrap}
 .ab-num{font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:30px;font-weight:600;line-height:1;color:var(--text-3)}
 .ab-lv-high.ab-has .ab-num{color:var(--danger-text)}
 .ab-lv-mid.ab-has .ab-num{color:var(--warning-text)}
@@ -536,11 +536,12 @@ tr.audit-detail td{background:var(--page-bg);font-size:12px;white-space:normal;w
 .ab-foot{margin-top:10px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .ab-desc{margin-top:4px;font-size:12px;color:var(--text-3);line-height:1.5}
 /* 底部「查看明细 ›」：默认隐藏，鼠标移入淡入上移 */
-.ab-more{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-2);font-size:12px;color:var(--primary);
+.ab-more{margin-top:8px;padding-top:8px;padding-right:92px;border-top:1px dashed var(--border-2);font-size:12px;color:var(--primary);
   opacity:0;transform:translateY(4px);transition:opacity .15s var(--ease-standard,ease),transform .15s var(--ease-standard,ease)}
 .ab-card:hover .ab-more,.ab-card:focus-visible .ab-more{opacity:1;transform:none}
-/* 右上角「跳转明细页 ↗」：默认隐藏（visibility 保证不可点，避免误触卡片弹层），hover 浮出 */
-.ab-jump{position:absolute;top:10px;right:10px;height:22px;padding:0 8px;border-radius:var(--radius-tag);border:1px solid var(--border-2);
+/* 右下角「跳转明细页 ↗」：默认隐藏（visibility 保证不可点，避免误触卡片弹层），hover 浮出；
+   放底部而非右上，避免遮住卡片标题（标题已允许折行） */
+.ab-jump{position:absolute;bottom:8px;right:12px;height:22px;padding:0 8px;border-radius:var(--radius-tag);border:1px solid var(--border-2);
   background:var(--fill-header);color:var(--text-2);font-size:11px;line-height:1;display:inline-flex;align-items:center;gap:4px;
   opacity:0;visibility:hidden;transition:opacity .15s var(--ease-standard,ease),color .15s var(--ease-standard,ease),border-color .15s var(--ease-standard,ease)}
 .ab-card:hover .ab-jump,.ab-card:focus-visible .ab-jump{opacity:1;visibility:visible}
@@ -822,4 +823,37 @@ body.ab-screen-open #ab-m-cur{color:var(--ab-screen-txt-3)}
   .ab-tabs{margin:0 12px}
   .seg-item{padding:8px 12px;font-size:13px}
   .pager{justify-content:flex-start}
+}
+
+/* ==================== 预警看板 / 预警大屏自适应（2026-12-07） ==================== */
+/* 看板页：KPI 汇总条按屏宽降列（1280→3 列已在上方定义） */
+@media (max-width:768px){
+  .ab-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:420px){
+  .ab-sum{grid-template-columns:minmax(0,1fr)}
+}
+/* 大屏：单列卡片时「已认领 / 今日 +」不再被推到卡片最右侧，避免大片留白 */
+@media (max-width:1100px){
+  .as-screen .ab-side{margin-left:0}
+}
+/* 大屏顶栏：窄屏放弃时钟绝对居中，改换行布局，杜绝品牌与时钟重叠 */
+@media (max-width:900px){
+  .ab-screen-bar{height:auto;min-height:56px;margin:0 -12px;padding:10px 16px;flex-wrap:wrap;row-gap:8px}
+  .ab-screen-clock{position:static;transform:none;order:3;width:100%;display:flex;align-items:baseline;gap:10px;text-align:left}
+  .ab-screen-clock-t{font-size:16px}
+  .as-screen .ab-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:760px){
+  .as-screen .ab-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.ab-screen-open #page-alertscreen{padding:0 14px 16px}
+  .as-screen{padding:0 14px 16px}
+  .as-screen .ab-kpi .kpi-num{font-size:26px}
+}
+@media (max-width:600px){
+  .ab-screen-ttl{font-size:17px;letter-spacing:1px}
+  .ab-screen-sub{letter-spacing:2px}
+  .ab-screen-logo{width:30px;height:30px;font-size:15px;border-radius:8px}
+  .ab-screen-actions{width:100%;margin-left:0;flex-wrap:wrap;row-gap:8px}
+  .ab-screen-actions .btn{flex:1 1 auto;justify-content:center}
 }
