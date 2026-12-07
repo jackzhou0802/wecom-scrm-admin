@@ -5151,6 +5151,19 @@ function _lossDetailQuery(){
   if(d2) q += "&loss_date_end=" + d2;
   return q;
 }
+/* 解除原因标签（0025 三态：内部交接 / 员工删除客户 / 未判定）。
+   未判定 ≠ 客户删除/拉黑员工——企微无客户级标识，不做伪标识；
+   鼠标悬停 title 显示判定依据 match_detail。 */
+function lossTypeTag(r){
+  var code = r.loss_type_code || "";
+  var tip = r.match_detail ? ' title="' + esc(r.match_detail) + '"' : "";
+  if(code === "transfer") return "<span class='tag warning'" + tip + ">内部交接</span>";
+  if(code === "employee_delete"){
+    var weak = r.match_confidence === "medium";
+    return "<span class='tag danger'" + tip + ">" + (weak ? "员工删除客户（多候选）" : "员工删除客户") + "</span>";
+  }
+  return "<span class='tag neutral'" + tip + ">未判定</span>";
+}
 async function loadLossDetail(p){
   if(p !== undefined) lossPage = p;
   var url = STAT_API + "/loss-detail?page=" + lossPage + "&page_size=10" + _lossDetailQuery();
@@ -5164,7 +5177,7 @@ async function loadLossDetail(p){
     $("loss-next").disabled = lossPage >= lossTotalPages;
     var tb = $("tb-lossdetail");
     if(!(data.items || []).length){
-      tb.innerHTML = '<tr><td colspan="8"><div class="empty">暂无流失明细（解除事件流水口径：客户删除/拉黑或内部交接解除关系，本地仅记录 11-25 起的解除事件）</div></td></tr>';
+      tb.innerHTML = '<tr><td colspan="8"><div class="empty">暂无流失明细（解除事件流水口径：内部交接 / 员工删除客户 / 未判定，本地仅记录 11-25 起的解除事件）</div></td></tr>';
       return;
     }
     tb.innerHTML = data.items.map(function(r){
@@ -5174,7 +5187,7 @@ async function loadLossDetail(p){
         + "<td>" + esc(maskEuid(r.external_userid)) + "</td>"
         + "<td>" + esc(r.member_name || r.member_userid) + "</td>"
         + "<td>" + esc(r.store_name || "—") + "</td>"
-        + "<td>" + (r.loss_type === "内部交接" ? "<span class='tag warning'>内部交接</span>" : "<span class='tag danger'>删除/拉黑</span>") + "</td>"
+        + "<td>" + lossTypeTag(r) + "</td>"
         + "<td>" + fmtTime(r.loss_date) + "</td>"
         + "<td>" + esc(r.follow_state || "—") + "</td>"
         + "<td>" + fmtTime(r.add_time) + "</td>"
@@ -5879,8 +5892,8 @@ function storeBlocksHtml(){
     + '<button class="btn" onclick="storeLossReset()">重置</button>'
     + '</div>'
     + '<div class="tbl-wrap"><table class="tbl"><thead><tr>'
-    + '<th style="min-width:140px">客户</th><th>跟进成员</th><th>解除时间</th><th>跟进状态</th><th>添加时间</th>'
-    + '</tr></thead><tbody id="tb-store-loss"><tr><td colspan="5"><div class="empty">加载中…</div></td></tr></tbody></table></div>'
+    + '<th style="min-width:140px">客户</th><th>跟进成员</th><th>解除原因</th><th>解除时间</th><th>跟进状态</th><th>添加时间</th>'
+    + '</tr></thead><tbody id="tb-store-loss"><tr><td colspan="6"><div class="empty">加载中…</div></td></tr></tbody></table></div>'
     + '<div class="pager">'
     + '<button class="pg-btn" onclick="storeLossGo(-1)" id="sloss-prev">‹</button>'
     + '<span id="sloss-cur-page">1 / 1</span>'
@@ -6044,20 +6057,21 @@ async function loadStoreLossBlock(){
     $("sloss-next").disabled = storeLoss.page >= storeLoss.pages;
     var tb = $("tb-store-loss");
     if(!(data.items || []).length){
-      tb.innerHTML = '<tr><td colspan="5"><div class="empty">该区间暂无流失明细（快照解除口径：客户删除/拉黑跟进成员后解除关系）</div></td></tr>';
+      tb.innerHTML = '<tr><td colspan="6"><div class="empty">该区间暂无流失明细（解除事件流水口径：内部交接 / 员工删除客户 / 未判定）</div></td></tr>';
       return;
     }
     tb.innerHTML = data.items.map(function(r){
       return "<tr>"
         + '<td>' + esc(r.customer_name || "未命名客户") + '<div class="cell-sub">' + esc(maskEuid(r.external_userid)) + '</div></td>'
         + "<td>" + esc(r.member_name || r.member_userid) + "</td>"
+        + "<td>" + lossTypeTag(r) + "</td>"
         + "<td>" + fmtTime(r.loss_date) + "</td>"
         + "<td>" + esc(r.follow_state || "—") + "</td>"
         + "<td>" + fmtTime(r.add_time) + "</td>"
         + "</tr>";
     }).join("");
   }catch(e){
-    $("tb-store-loss").innerHTML = '<tr><td colspan="5"><div class="empty">加载失败：' + esc(e.message) + '</div></td></tr>';
+    $("tb-store-loss").innerHTML = '<tr><td colspan="6"><div class="empty">加载失败：' + esc(e.message) + '</div></td></tr>';
   }
 }
 function storeLossSearch(){ storeLoss.page = 1; loadStoreLossBlock(); }
@@ -6145,6 +6159,7 @@ async function storeExportCsv(kind){
         } else {
           rows.push([r.customer_name || "未命名客户", r.external_userid,
             r.member_name || r.member_userid, r.member_userid,
+            r.loss_type || "", r.match_detail || "",
             r.loss_date || "", r.follow_state || "", r.add_time || ""]);
         }
       });
@@ -6155,7 +6170,7 @@ async function storeExportCsv(kind){
     var heads = {
       rank: ["成员", "userid", "新增客户", "删除/拉黑", "聊天总数", "消息总数", "回复率", "平均回复时长(秒)"],
       owner: ["群主", "userid", "新增群数", "群总数", "新增群人数", "消息数", "有消息群"],
-      loss: ["客户名", "external_userid", "跟进成员", "跟进成员userid", "解除时间", "跟进状态", "添加时间"]
+      loss: ["客户名", "external_userid", "跟进成员", "跟进成员userid", "解除原因", "判定依据", "解除时间", "跟进状态", "添加时间"]
     }[kind];
     var names = { rank: "成员排行", owner: "群主排行", loss: "客户流失明细" }[kind];
     _downloadCsv(storeName + "_" + names + "_" + rangeTag + ".csv", heads, rows);
@@ -8796,6 +8811,7 @@ async function lossExportExcel(){
           r.member_name || r.member_userid,
           r.store_name || "",
           r.loss_type || "",
+          r.match_detail || "",
           fmtTime(r.loss_date),
           r.follow_state || "",
           fmtTime(r.add_time)
@@ -8805,7 +8821,7 @@ async function lossExportExcel(){
       page++;
     }
     if(!rows.length){ showMsg("当前筛选无数据可导出", "error"); return; }
-    var headers = ["客户", "external_userid", "跟进成员", "所属门店", "流失类型", "流失日期", "跟进状态", "添加时间"];
+    var headers = ["客户", "external_userid", "跟进成员", "所属门店", "流失类型", "判定依据", "流失日期", "跟进状态", "添加时间"];
     var d1 = $("stat-loss-start").value, d2 = $("stat-loss-end").value;
     var tag = (d1 && d2) ? d1 + "~" + d2 : (d1 || d2 ? (d1 || d2) : "全部");
     downloadXls(headers, rows, "客户流失明细_" + tag + ".xls");

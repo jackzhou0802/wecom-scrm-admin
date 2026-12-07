@@ -482,6 +482,7 @@ class WeComFollowLossEvent(Base):
         Index("idx_fle_loss_time", "loss_time"),
         Index("idx_fle_member_id", "member_id"),
         Index("idx_fle_external_userid", "external_userid"),
+        Index("idx_fle_loss_type", "loss_type"),
         {"comment": "跟进关系解除事件流水（1→0 追加，不覆盖）"},
     )
 
@@ -495,6 +496,20 @@ class WeComFollowLossEvent(Base):
     add_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="解除时快照关系添加时间")
     loss_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="解除发现时间（增量同步发现 1→0 的时刻）")
     sync_task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="发现解除的同步任务 id")
+    # 解除原因分类（0025，2026-12-07）：落库时一律 unknown，由 app/loss_classify
+    # 增量/回填判定——oper_type=2 删除日志昵称匹配 → employee_delete；客户当前被
+    # 其他成员以 add_way∈{201,202} 持有 → transfer；否则 unknown。
+    # 客户删除/拉黑员工侧企微无客户级标识，不做伪标识（见 migrations/versions/0025）。
+    loss_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="unknown", server_default="unknown",
+        comment="解除原因：transfer / employee_delete / unknown",
+    )
+    match_confidence: Mapped[str | None] = mapped_column(
+        String(16), nullable=True, comment="判定置信度：high / medium / low"
+    )
+    match_detail: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, comment="判定依据摘要"
+    )
 
     creator: Mapped[str] = mapped_column(String(64), nullable=False, default="admin", comment="创建人")
     create_time: Mapped[datetime] = mapped_column(

@@ -45,6 +45,7 @@ from app import schemas
 from app.calibers import ADD_WAY_ACTIVE, ADD_WAY_TRANSFER
 from app.data_scope import VisibleScope, apply_follow_member_scope, get_visible_scope
 from app.db import get_db
+from app.loss_classify import loss_type_name
 from app.models import (
     WeComCustomer,
     WeComCustomerFollow,
@@ -1907,12 +1908,10 @@ def stat_loss_detail(
     # 名称批量解析（防 N+1）：客户 / 成员 / 门店（成员主部门门店近似）
     ext_ids = [r.external_userid for r in rows]
 
-    # 交接识别（方案 A，2026-12-04）：wecom_follow_loss_event 记录一切 1→0 解除
-    # （交接也会解除原跟进关系），无法在落库时区分原因。此处按页（≤100 行）做
-    # 一次 IN 查询：客户当前仍被「其他成员」以 add_way∈{201,202} 有效持有 →
-    # 本次解除实为交接（离职继承/管理员分配），loss_type 标「内部交接」；
-    # 否则维持「删除/拉黑」。已知近似：若客户被交接后又发生真实删除，原流失行
-    # 已无法回溯当时是否为交接，按持有现状标注。
+    # 交接识别（0025，2026-12-07）：loss_type 已由 app.loss_classify 落库判定
+    # （transfer / employee_delete / unknown）。此处仅对**未判定**行做一次
+    # 读取时兜底——判定任务异常或新事件尚未轮到时，仍按「其他成员以 201/202
+    # 有效持有」现算交接，避免页面回退成「未判定」。已落库的行一律以落库值为准。
     transfer_holders: Dict[str, Set[str]] = {}
     if ext_ids:
         holder_rows = db.execute(
@@ -1956,20 +1955,34 @@ def stat_loss_detail(
             if dept_id is not None:
                 store_map[uid] = dept_names.get(dept_id, "")
 
-    items = [
-        schemas.LossDetailItem(
-            external_userid=r.external_userid,
-            customer_name=customer_map.get(r.external_userid) or None,
-            member_userid=r.wecom_userid,
-            member_name=member_map.get(r.wecom_userid, ""),
-            store_name=store_map.get(r.wecom_userid) or None,
-            loss_type="内部交接" if _is_handover(r) else "删除/拉黑",
-            loss_date=r.loss_time,
-            follow_state=r.follow_state,
-            add_time=r.add_time,
+    def _resolve_loss_type(r: WeComFollowLossEvent) -> Tuple[str, str, Optional[str], Optional[str]]:
+        """返回 (中文名, code, confidence, detail)。落库值优先，unknown 走读取时兜底。"""
+        code = str(r.loss_type or "unknown")
+        conf = r.match_confidence
+        detail = r.match_detail
+        if code == "unknown" and _is_handover(r):
+            return "内部交接", "transfer", conf or "high", detail or "读取时兜底：客户当前被其他成员以交接来源持有"
+        return loss_type_name(code), code, conf, detail
+
+    items = []
+    for r in rows:
+        lname, lcode, lconf, ldetail = _resolve_loss_type(r)
+        items.append(
+            schemas.LossDetailItem(
+                external_userid=r.external_userid,
+                customer_name=customer_map.get(r.external_userid) or None,
+                member_userid=r.wecom_userid,
+                member_name=member_map.get(r.wecom_userid, ""),
+                store_name=store_map.get(r.wecom_userid) or None,
+                loss_type=lname,
+                loss_type_code=lcode,
+                match_confidence=lconf,
+                match_detail=ldetail,
+                loss_date=r.loss_time,
+                follow_state=r.follow_state,
+                add_time=r.add_time,
+            )
         )
-        for r in rows
-    ]
     return schemas.LossDetailResponse(
         total=int(total), page=page, page_size=page_size, items=items
     )
