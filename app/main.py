@@ -121,6 +121,7 @@ async def _lifespan(app: FastAPI):
     # register_chatarchive_job(scheduler)  # 会话存档停用：不再注册每 5 分钟拉取任务
     try:
         _export_engine.register_cleanup_job(scheduler)  # 导出文件过期清理（每日 03:30）
+        _export_engine.register_stale_reap_job(scheduler)  # 导出任务僵死回收（每 10 分钟）
     except Exception:  # noqa: BLE001
         logger.exception("导出清理任务注册失败（不阻塞服务启动）")
     scheduler.start()
