@@ -161,7 +161,7 @@ async def receive_callback(
     except CallbackCryptoError as exc:
         logger.warning("事件回调解密失败 ip=%s（不落表）：%s", _client_ip(request), exc)
         return PlainTextResponse(_ACK_FAIL, status_code=400)
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         db.rollback()
         logger.exception("事件落表异常 ip=%s", _client_ip(request))
         return PlainTextResponse(_ACK_FAIL, status_code=500)

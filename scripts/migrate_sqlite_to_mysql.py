@@ -31,7 +31,7 @@ from pathlib import Path
 # 允许从项目根直接运行：把 wecom-admin 加入 sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import create_engine, inspect, text  # noqa: E402
+from sqlalchemy import create_engine, text  # noqa: E402
 
 from app import models  # noqa: E402,F401  确保全部模型注册到 metadata
 from app.db import Base  # noqa: E402
@@ -110,13 +110,15 @@ def copy_tables(sqlite_url: str, mysql_url: str, batch_size: int, dry_run: bool)
                     if isinstance(table.columns[c].type, _DateTime)
                 }
 
-                def _normalize(row: sqlite3.Row) -> dict:
+                # 用默认参数绑定循环变量（dt_cols / columns 每轮迭代都会变）：
+                # 闭包若延迟求值会拿到最后一轮的值，导致整批时间列被错误截断。
+                def _normalize(row: sqlite3.Row, _dt_cols=dt_cols, _columns=columns) -> dict:
                     values = list(tuple(row))
-                    for i in dt_cols:
+                    for i in _dt_cols:
                         v = values[i]
                         if isinstance(v, str) and len(v) > 19:
                             values[i] = v[:19]
-                    return dict(zip(columns, values))
+                    return dict(zip(_columns, values))
 
                 # 幂等可重跑：目标表已有数据时先清空（本脚本为一次性全量搬迁，
                 # 目标应为空库或上次演练残留；MySQL 用 DELETE 保留 AUTO_INCREMENT 修正逻辑）

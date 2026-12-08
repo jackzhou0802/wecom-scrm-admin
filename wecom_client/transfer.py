@@ -28,7 +28,7 @@ token 体系：客户联系 token（scope=contact），直接继承 ExternalCont
 transfer 请求体只含业务 id（userid/external_userid/chat_id）与欢迎语。
 """
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from wecom_client.contacts import WeComApiError
 from wecom_client.externalcontact import ExternalContactClient

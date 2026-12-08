@@ -16,7 +16,7 @@ require_perm(PERM_OPERLOG_READ)；同步触发（wecom_sync POST /oper-log）
 """
 import os
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, select

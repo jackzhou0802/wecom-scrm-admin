@@ -29,7 +29,6 @@ import csv
 import json
 import logging
 import os
-import threading
 from datetime import date, datetime
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 

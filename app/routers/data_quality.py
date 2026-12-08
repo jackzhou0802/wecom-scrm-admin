@@ -101,12 +101,6 @@ def _sync_health(db: Session) -> List[schemas.DQSyncHealthItem]:
             ).first()
             if latest is not None:
                 stat_date, create_time = latest
-                rows = db.execute(
-                    select(func.count()).select_from(WeComKpiSnapshot).where(
-                        WeComKpiSnapshot.stat_date == stat_date,
-                        WeComKpiSnapshot.store_dept_id == 0,
-                    )
-                ).scalar() or 0
                 last_status, last_run = "success", create_time
                 # 近 7 天覆盖：按 create_time 落在窗口内的固化日数
                 total_7d = success_7d = db.execute(

@@ -16,7 +16,11 @@ import sys
 import time
 from datetime import datetime, timedelta
 
-sys.path.insert(0, "/tmp/msd_qa/wecom-admin-export")
+# 必须指向**本项目根**，不能写死某个副本的绝对路径——否则在任何目录下跑都会加载
+# 别的副本代码，测出来的 PASS 是假绿灯（2026-12-08 实证）。
+_PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PROJECT_DIR not in sys.path:
+    sys.path.insert(0, _PROJECT_DIR)
 
 DSN = "mysql+pymysql://wecom_admin:f7e17aa630f6467bfd6fef4e9f307068@127.0.0.1:3306/wecom_admin_qa_roleperm?charset=utf8mb4"
 os.environ["DATABASE_URL"] = DSN
@@ -48,6 +52,24 @@ def main():
     print("=" * 72)
 
     with SessionLocal() as db:
+        # ---- 自清理：上次压测残留会让本次插入撞 uk_external_userid 主键冲突 ----
+        # （2026-12-08 实证：不清理时第二次跑必报 IntegrityError 1062，
+        #   根因是测试不幂等，不是导出功能缺陷）
+        stale_follow = db.execute(
+            WeComCustomerFollow.__table__.delete().where(
+                WeComCustomerFollow.external_userid.like("wm_scale_%")
+            )
+        ).rowcount
+        stale_cust = db.execute(
+            WeComCustomer.__table__.delete().where(
+                WeComCustomer.external_userid.like("wm_scale_%")
+            )
+        ).rowcount
+        db.commit()
+        if stale_follow or stale_cust:
+            print(f"[准备] 清理上次压测残留：follow={stale_follow:,} "
+                  f"customer={stale_cust:,}")
+
         # ---- 灌数据 ----
         base = db.execute(
             select(func.count()).select_from(WeComCustomer)

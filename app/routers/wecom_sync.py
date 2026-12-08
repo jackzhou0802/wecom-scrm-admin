@@ -46,6 +46,8 @@ from app.data_scope import (
 from app.db import get_db
 from app.models import (
     WeComAccessConfig,
+    WeComCustomerInitShard,
+    WeComCustomerInitTask,
     WeComDepartment,
     WeComKpiSnapshot,
     WeComMember,
@@ -63,7 +65,7 @@ from app.rbac import (
     LoginUser,
     require_perm,
 )
-from app.sync.runner import MUTEX_GROUP_CUSTOMER, TASK_TYPE_LABEL, sync_runner
+from app.sync.runner import MUTEX_GROUP_CUSTOMER, sync_runner
 
 logger = logging.getLogger("wecom.sync")
 
@@ -939,10 +941,8 @@ def list_members(
 # ---------------------------------------------------------------------------
 # W10 客户初始化（w10_design.md §四：触发/进度/分片/resume）
 # ---------------------------------------------------------------------------
-def _get_init_task(db: Session, init_task_id: int) -> "WeComCustomerInitTask":
+def _get_init_task(db: Session, init_task_id: int) -> WeComCustomerInitTask:
     """按 id 取初始化主任务；不存在 → 404 防探测。"""
-    from app.models import WeComCustomerInitTask
-
     row = db.get(WeComCustomerInitTask, init_task_id)
     if row is None or row.deleted == 1:
         raise HTTPException(status_code=404, detail=f"初始化任务 #{init_task_id} 不存在")
@@ -1026,8 +1026,6 @@ def latest_customer_init(
     db: Session = Depends(get_db),
 ) -> schemas.CustomerInitResumeResponse:
     """返回最近一条初始化主任务 id + 关联总账 id（无记录 404，前端据此隐藏卡片）。"""
-    from app.models import WeComCustomerInitTask
-
     row = db.execute(
         select(WeComCustomerInitTask).where(WeComCustomerInitTask.deleted == 0)
         .order_by(WeComCustomerInitTask.id.desc()).limit(1)
@@ -1058,8 +1056,6 @@ def get_customer_init_progress(
     loadInitProgress 不再发第二次请求。失败排障场景仍可走独立 /shards 接口
     按 status=failed 筛选。传 ?include_shards=0 可关闭（轻量轮询）。
     """
-    from app.models import WeComCustomerInitShard, WeComCustomerInitTask
-
     init_task = _get_init_task(db, init_task_id)
     # done = 已终态 - 失败（派生）；running 单独 count（有索引覆盖）
     running: int = db.execute(
@@ -1131,8 +1127,6 @@ def list_customer_init_shards(
     login: LoginUser = Depends(require_perm(PERM_SYNC_READ)),
     db: Session = Depends(get_db),
 ) -> schemas.CustomerInitShardListResponse:
-    from app.models import WeComCustomerInitShard
-
     _get_init_task(db, init_task_id)  # 404 防探测
     stmt = select(WeComCustomerInitShard).where(
         WeComCustomerInitShard.init_task_id == init_task_id)
