@@ -308,8 +308,16 @@ def _run_task(task_id: int) -> None:
         _ensure_dir()
         with SessionLocal() as db:
             task = db.get(WeComExportTask, task_id)
-            if task is None or task.deleted == 1:
-                logger.warning("导出任务不存在或已删除 task_id=%s", task_id)
+            if task is None:
+                logger.warning("导出任务不存在 task_id=%s", task_id)
+                return
+            if task.deleted == 1:
+                # 已被用户删除：不再执行。但若仍停在 pending/running，必须落终态，
+                # 否则记录永久「生成中」（reap/recover 虽已不过滤 deleted，这里写一次
+                # 可让状态立即收敛，不必等下一次 10 分钟巡检）。已终态的记录不动。
+                if task.status in ("pending", "running"):
+                    _fail(db, task, "任务已被用户删除，未执行")
+                logger.warning("导出任务已删除 task_id=%s", task_id)
                 return
             if task.status not in ("pending", "running"):
                 logger.info("导出任务已终态，跳过 task_id=%s status=%s", task_id, task.status)
@@ -406,6 +414,13 @@ def _run_task(task_id: int) -> None:
             if task.deleted == 1:
                 _cleanup_file(final_path)
                 _cleanup_file(tmp_path)
+                # 必须落终态：只 return 会让记录永久停在 running（reap/recover 虽已
+                # 不过滤 deleted，但本分支若不写终态，仍要等下一次巡检才收敛）。
+                # 记录已软删、用户不可见，这里只是把状态写干净。
+                task.processed = processed
+                task.file_path = None
+                task.file_size = 0
+                _fail(db, task, "任务已被用户删除，产物已丢弃")
                 logger.info(
                     "导出任务已被用户删除，产物已丢弃 task_id=%s rows=%s",
                     task_id, processed,
@@ -600,11 +615,15 @@ def recover_crashed(db: Session) -> int:
     """启动期恢复：进程重启后残留 running/pending 的任务置 failed。
 
     与同步任务 recover_crashed_tasks 同口径——否则前端会永远看到「执行中」。
+
+    **不过滤 deleted**（2026-12-08 修正）：软删只代表「用户不想再看到这条记录」，
+    不代表任务还在跑。进程已重启，旧任务必然已死，按 deleted==0 过滤会让软删的
+    僵死记录永久停在 running（线上实证 id=1/6/11 存活 6 小时以上）。状态收敛与
+    可见性是两件事，可见性由列表/日志页的 deleted==0 过滤负责。
     """
     rows = db.execute(
         select(WeComExportTask).where(
             WeComExportTask.status.in_(("running", "pending")),
-            WeComExportTask.deleted == 0,
         )
     ).scalars().all()
     for task in rows:
@@ -642,6 +661,11 @@ def reap_stale_tasks(
 
     与 recover_crashed 的差异：后者无条件回收（进程已重启，旧任务必然已死），
     本函数按时间阈值回收（进程仍在跑，必须避免误杀在途任务）。
+
+    **不过滤 deleted**（2026-12-08 修正）：与 recover_crashed 同因——软删任务同样
+    会卡死，且卡死状态对运维查库/后续「显示已删除」视图是脏数据。软删任务若其实
+    仍在跑，回收后 `_run_task` 收尾时会 refresh 到 deleted==1 并走「产物丢弃」分支，
+    两边都只写终态，幂等无冲突。
     """
     now = now or datetime.now()
     minutes = STALE_MINUTES if stale_minutes is None else max(1, int(stale_minutes))
@@ -649,7 +673,6 @@ def reap_stale_tasks(
     rows = db.execute(
         select(WeComExportTask).where(
             WeComExportTask.status.in_(("running", "pending")),
-            WeComExportTask.deleted == 0,
             # start_time 有值按 start_time 判；pending 未开始则按 create_time 判
             or_(
                 and_(
