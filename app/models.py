@@ -2409,6 +2409,8 @@ class WeComExportTask(Base):
         Index("idx_export_user_time", "user_id", "create_time"),
         Index("idx_export_status", "status"),
         Index("idx_export_expire", "expire_time"),
+        Index("idx_export_create_time", "create_time"),
+        Index("idx_export_username", "username"),
         {"comment": "异步导出任务（前端只传筛选条件，后端加工并生成文件）"},
     )
 
@@ -2434,6 +2436,17 @@ class WeComExportTask(Base):
     start_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="开始执行时间")
     end_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="终态时间")
     expire_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="文件过期时间（默认生成后 24h）")
+    duration_ms: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True,
+        comment="耗时（毫秒）：end_time - start_time，冗余存储便于日志页排序统计",
+    )
+    result_summary: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        comment="结果摘要：成功=行数+文件大小；失败=原因（导出日志页展示）",
+    )
+    client_ip: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="提交来源 IP（审计溯源）"
+    )
 
     creator: Mapped[str] = mapped_column(String(64), nullable=False, default="admin", comment="创建人")
     create_time: Mapped[datetime] = mapped_column(

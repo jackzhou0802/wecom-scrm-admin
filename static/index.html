@@ -15,7 +15,7 @@
      页面：① 组织权限→部门与门店 ② 系统管理→企微接入配置 ③ 系统管理→同步任务管理
      原生 JS + fetch，零依赖；UTF-8
      ============================================================ -->
-<link rel="stylesheet" href="css/admin.css?v=20261208a">
+<link rel="stylesheet" href="css/admin.css?v=20261208b">
 </head>
 <body>
 
@@ -1961,6 +1961,78 @@
         </div>
       </section>
 
+      <!-- ==================== ⑤ 系统管理 → 导出日志（feat/export-log-and-perf，2026-12-08） ==================== -->
+      <section class="page" id="page-exportlog">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">导出日志<small>每次导出任务的实时进度与历史记录：操作人 / 导出参数 / 起止时间 / 进度 / 状态 / 耗时 / 结果 / 错误信息</small></div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <label style="font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:4px;cursor:pointer">
+                <input type="checkbox" id="exlog-auto"> 自动刷新（5s）
+              </label>
+              <button class="btn" id="btn-exlog-refresh"><svg class="ico"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+          <div class="alert info" style="margin-bottom:12px" id="exlog-scope-tip">
+            <svg class="ico"><use href="#i-info"/></svg>
+            <span id="exlog-scope-text">记录范围：读取中…</span>
+          </div>
+
+          <!-- 统计卡片 -->
+          <div class="kpis" id="exlog-kpis" style="margin-bottom:14px">
+            <div class="kpi"><div class="kpi-label">任务总数</div><div class="kpi-num" id="exlog-k-total">—</div></div>
+            <div class="kpi"><div class="kpi-label">成功</div><div class="kpi-num" id="exlog-k-success">—</div></div>
+            <div class="kpi"><div class="kpi-label">失败</div><div class="kpi-num" id="exlog-k-failed">—</div></div>
+            <div class="kpi"><div class="kpi-label">进行中</div><div class="kpi-num" id="exlog-k-running">—</div></div>
+            <div class="kpi"><div class="kpi-label">累计导出行数</div><div class="kpi-num" id="exlog-k-rows">—</div></div>
+            <div class="kpi"><div class="kpi-label">平均耗时</div><div class="kpi-num" id="exlog-k-avg">—</div></div>
+            <div class="kpi"><div class="kpi-label">最大耗时</div><div class="kpi-num" id="exlog-k-max">—</div></div>
+          </div>
+
+          <div class="filters">
+            <div class="fl"><label>状态</label>
+              <select class="sel w140" id="exlog-status">
+                <option value="">全部状态</option>
+                <option value="pending">排队中</option>
+                <option value="running">生成中</option>
+                <option value="success">已完成</option>
+                <option value="failed">失败</option>
+                <option value="expired">文件已过期</option>
+              </select>
+            </div>
+            <div class="fl"><label>类型</label>
+              <select class="sel w160" id="exlog-type">
+                <option value="">全部类型</option>
+              </select>
+            </div>
+            <div class="fl"><input class="inp w160" id="exlog-username" placeholder="操作人（模糊）"></div>
+            <div class="fl"><label>起</label><input type="date" class="inp w140" id="exlog-start"></div>
+            <div class="fl"><label>至</label><input type="date" class="inp w140" id="exlog-end" title="截止日（含当天）"></div>
+            <div class="filter-actions">
+              <button class="btn" id="btn-exlog-search"><svg class="ico"><use href="#i-search"/></svg>查询</button>
+              <button class="btn" id="btn-exlog-reset">重置</button>
+            </div>
+          </div>
+
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr>
+                <th>ID</th><th>提交时间</th><th>操作人</th><th>导出类型</th><th>导出参数</th>
+                <th>开始 / 结束</th><th style="min-width:150px">进度</th><th>状态</th>
+                <th>耗时</th><th>结果</th><th>操作</th>
+              </tr></thead>
+              <tbody id="tb-exlog"><tr><td colspan="11"><div class="empty">加载中…</div></td></tr></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="exlog-total">共 0 条</span>
+            <button class="pg-btn" id="exlog-prev">‹</button>
+            <span id="exlog-cur">1 / 1</span>
+            <button class="pg-btn" id="exlog-next">›</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ==================== ⑤ 系统管理 → 数据库连接配置（W10，admin 可见） ==================== -->
       <section class="page" id="page-dbconfig">
         <div class="card">
@@ -2868,8 +2940,9 @@
   </div>
 </div>
 
-<script src="js/admin.js?v=20261208a"></script>
-<script src="js/export-center.js?v=20261208a"></script>
+<script src="js/admin.js?v=20261208b"></script>
+<script src="js/export-center.js?v=20261208b"></script>
+<script src="js/export-log.js?v=20261208b"></script>
 <script src="js/config-page.js?v=20261124c"></script>
 <script src="js/alert-board.js?v=20261207e"></script>
 </body>

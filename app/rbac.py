@@ -100,6 +100,10 @@ PERM_ALERT_HANDLE = "wecom:alert:handle"               # 预警处置（认领/�
 PERM_AUDIT_READ = "system:audit:read"                  # 操作审计查看（数据访问审计台账）
 # V1.2 报表订阅（feat/v11-roadmap FR-REPORT-001）：定时邮件报表管理（admin/ops_manager）
 PERM_REPORT_MANAGE = "wecom:report:manage"             # 报表订阅管理（新建/启停/删除/测试发送）
+# 导出日志（feat/export-log-and-perf，2026-12-08）：导出任务日志查看。
+# 有此权限 = 可看**全部人员**的导出记录（管理员视角，含他人参数与错误信息）；
+# 无此权限 = 只能看本人提交的导出任务（前端日志页按此降级，不报错）。
+PERM_EXPORT_LOG_READ = "wecom:export:log"             # 导出日志查看（全员导出记录）
 
 ALL_PERMS = frozenset({
     PERM_CONFIG_READ, PERM_CONFIG_WRITE,
@@ -121,6 +125,7 @@ ALL_PERMS = frozenset({
     PERM_ALERT_HANDLE,
     PERM_AUDIT_READ,
     PERM_REPORT_MANAGE,
+    PERM_EXPORT_LOG_READ,
 })
 
 # admin 管理入口权限集（role_perm_design §1.2 admin 自锁三道防线）：
@@ -187,6 +192,7 @@ PERM_GROUPS: Tuple[Tuple[str, Tuple[Tuple[str, str], ...]], ...] = (
         (PERM_DBCONFIG_WRITE, "数据库连接配置"),
         (PERM_AUDIT_READ, "操作审计查看"),
         (PERM_REPORT_MANAGE, "报表订阅管理"),
+        (PERM_EXPORT_LOG_READ, "导出日志查看（全员导出记录）"),
     )),
     ("会话内容存档", (
         (PERM_CHATARCHIVE_READ, "会话/消息/统计查看"),
@@ -248,6 +254,7 @@ ROLE_PERMS: Dict[str, FrozenSet[str]] = {
         PERM_MOMENT_CREATE, PERM_MOMENT_READ,
         PERM_AUDIT_READ,
         PERM_REPORT_MANAGE,
+        PERM_EXPORT_LOG_READ,
     }),
     # 门店负责人：客户/组织/客户群数据（DEPT 行级）+ 打标签/备注 + 标签库查看 +
     # 群发任务创建/取消 + 任务/回执查看 + 统计看板（本门店，DEPT 行级）+

@@ -20,14 +20,14 @@
 - 下载鉴权：仅任务提交人本人可下载（防任务 id 被猜测导致越权下载他人导出文件）
 """
 import logging
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit import log_access
@@ -35,7 +35,7 @@ from app.data_scope import get_visible_scope
 from app.db import get_db
 from app.exports import engine
 from app.models import WeComExportTask
-from app.rbac import LoginUser, require_auth
+from app.rbac import PERM_EXPORT_LOG_READ, LoginUser, require_auth
 
 logger = logging.getLogger("wecom.export.api")
 
@@ -69,11 +69,41 @@ class ExportTaskItem(BaseModel):
     end_time: Optional[datetime] = None
     expire_time: Optional[datetime] = None
     downloadable: bool = Field(default=False, description="文件是否可下载（success 且未过期）")
+    # ---- 导出日志页字段（0027 迁移） ----
+    username: str = Field(default="", description="操作人用户名")
+    duration_ms: Optional[int] = Field(default=None, description="耗时（毫秒）")
+    result_summary: Optional[str] = Field(default=None, description="结果摘要")
+    client_ip: Optional[str] = Field(default=None, description="提交来源 IP")
 
 
 class ExportTaskListResponse(BaseModel):
     total: int = 0
     items: List[ExportTaskItem] = Field(default_factory=list)
+
+
+class ExportLogListResponse(BaseModel):
+    """导出日志分页响应（含筛选条件回显，便于前端确认当前视图）。"""
+
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+    items: List[ExportTaskItem] = Field(default_factory=list)
+    scoped_all: bool = Field(
+        default=False, description="true=当前用户可看全员记录；false=仅本人"
+    )
+
+
+class ExportLogSummary(BaseModel):
+    """日志页顶部统计卡片。"""
+
+    total: int = Field(default=0, description="筛选区间内任务总数")
+    success: int = 0
+    failed: int = 0
+    running: int = Field(default=0, description="pending + running")
+    expired: int = 0
+    rows_total: int = Field(default=0, description="成功任务累计导出行数")
+    avg_duration_ms: Optional[int] = Field(default=None, description="成功任务平均耗时")
+    max_duration_ms: Optional[int] = Field(default=None, description="成功任务最大耗时")
 
 
 class ExportPreviewResponse(BaseModel):
@@ -131,16 +161,71 @@ def _to_item(task: WeComExportTask) -> ExportTaskItem:
         end_time=task.end_time,
         expire_time=task.expire_time,
         downloadable=bool(task.status == "success" and task.file_path),
+        username=task.username or "",
+        duration_ms=int(task.duration_ms) if task.duration_ms is not None else None,
+        result_summary=task.result_summary,
+        client_ip=task.client_ip,
     )
 
 
+def _can_see_all(login: LoginUser) -> bool:
+    """是否可看全员导出记录（有 wecom:export:log 权限）。"""
+    return PERM_EXPORT_LOG_READ in login.perms
+
+
+def _log_filters(
+    login: LoginUser,
+    *,
+    start: Optional[date],
+    end: Optional[date],
+    status: Optional[str],
+    username: Optional[str],
+    export_type: Optional[str],
+) -> List[Any]:
+    """日志页筛选条件（时间 / 状态 / 操作人 / 类型）+ 权限收口。
+
+    权限收口放在**最内层**：无 wecom:export:log 权限的用户，无论传什么
+    username 都只能看到本人记录——筛选参数不能用来绕过权限。
+    """
+    conds: List[Any] = [WeComExportTask.deleted == 0]
+    if not _can_see_all(login):
+        conds.append(WeComExportTask.user_id == login.user_id)
+    elif username:
+        conds.append(WeComExportTask.username.like(f"%{username}%"))
+    if status:
+        conds.append(WeComExportTask.status == status)
+    if export_type:
+        conds.append(WeComExportTask.export_type == export_type)
+    if start is not None:
+        conds.append(WeComExportTask.create_time >= datetime.combine(start, time.min))
+    if end is not None:
+        conds.append(WeComExportTask.create_time <= datetime.combine(end, time.max))
+    return conds
+
+
 def _own_task_or_404(db: Session, task_id: int, login: LoginUser) -> WeComExportTask:
-    """取任务并校验归属：仅提交人本人可访问（防任务 id 猜测越权）。"""
+    """取任务并校验归属：仅提交人本人可访问（防任务 id 猜测越权）。
+
+    管理员（有 wecom:export:log）可访问他人任务，用于日志页查看/下载排查。
+    """
     task = db.get(WeComExportTask, task_id)
-    if task is None or task.deleted == 1 or task.user_id != login.user_id:
+    if task is None or task.deleted == 1:
+        raise HTTPException(status_code=404, detail="导出任务不存在")
+    if task.user_id != login.user_id and not _can_see_all(login):
         # 不区分「不存在」与「非本人」，统一 404 防探测
         raise HTTPException(status_code=404, detail="导出任务不存在")
     return task
+
+
+def _client_ip(request: Request) -> Optional[str]:
+    """取提交来源 IP（优先反向代理头，仅用于审计溯源，不参与鉴权）。"""
+    fwd = request.headers.get("x-forwarded-for")
+    if fwd:
+        return fwd.split(",")[0].strip()[:64] or None
+    real = request.headers.get("x-real-ip")
+    if real:
+        return real.strip()[:64] or None
+    return (request.client.host if request.client else None)
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +324,7 @@ def submit_export(
         export_type=exporter.export_type,
         params=params,
         total=total,
+        client_ip=_client_ip(request),
     )
     db.commit()
     db.refresh(task)
@@ -279,6 +365,116 @@ def list_my_exports(
         .limit(limit)
     ).scalars().all()
     return ExportTaskListResponse(total=len(rows), items=[_to_item(t) for t in rows])
+
+
+# ---------------------------------------------------------------------------
+# GET /logs 导出日志（分页 + 时间/状态/操作人/类型筛选）
+# ---------------------------------------------------------------------------
+@router.get("/logs", response_model=ExportLogListResponse, summary="导出任务日志（分页筛选）")
+def list_export_logs(
+    page: int = Query(default=1, ge=1, description="页码"),
+    page_size: int = Query(default=20, ge=1, le=100, description="每页条数"),
+    start: Optional[date] = Query(default=None, description="提交时间起（含）"),
+    end: Optional[date] = Query(default=None, description="提交时间止（含）"),
+    status: Optional[str] = Query(
+        default=None, max_length=16,
+        description="状态：pending / running / success / failed / expired",
+    ),
+    username: Optional[str] = Query(
+        default=None, max_length=64,
+        description="操作人（模糊匹配；仅对有导出日志权限者生效）",
+    ),
+    export_type: Optional[str] = Query(default=None, max_length=32, description="导出类型编码"),
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ExportLogListResponse:
+    """导出日志页数据源：每次导出都有记录，含操作人/参数/起止时间/进度/状态/耗时/结果/错误。
+
+    权限口径：
+    - 有 ``wecom:export:log``：可看全员记录，``username`` 筛选生效
+    - 无该权限：只看本人记录，``username`` 筛选被忽略（**不报错、不泄露他人存在性**）
+
+    筛选走 idx_export_create_time / idx_export_status / idx_export_username 索引。
+    """
+    if status and status not in ("pending", "running", "success", "failed", "expired"):
+        raise HTTPException(status_code=400, detail=f"未知状态：{status}")
+    if start and end and start > end:
+        raise HTTPException(status_code=400, detail="开始日期不能晚于结束日期")
+
+    conds = _log_filters(
+        login, start=start, end=end, status=status,
+        username=username, export_type=export_type,
+    )
+    total = int(
+        db.execute(select(func.count()).select_from(
+            select(WeComExportTask.id).where(*conds).subquery()
+        )).scalar() or 0
+    )
+    rows = db.execute(
+        select(WeComExportTask)
+        .where(*conds)
+        .order_by(WeComExportTask.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).scalars().all()
+    return ExportLogListResponse(
+        total=total,
+        page=page,
+        page_size=page_size,
+        items=[_to_item(t) for t in rows],
+        scoped_all=_can_see_all(login),
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /logs/summary 导出日志统计卡片
+# ---------------------------------------------------------------------------
+@router.get("/logs/summary", response_model=ExportLogSummary, summary="导出日志统计")
+def export_log_summary(
+    start: Optional[date] = Query(default=None, description="提交时间起（含）"),
+    end: Optional[date] = Query(default=None, description="提交时间止（含）"),
+    status: Optional[str] = Query(default=None, max_length=16),
+    username: Optional[str] = Query(default=None, max_length=64),
+    export_type: Optional[str] = Query(default=None, max_length=32),
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ExportLogSummary:
+    """日志页顶部统计：任务数 / 成功 / 失败 / 进行中 / 累计行数 / 平均与最大耗时。
+
+    与 /logs 用**同一套筛选与权限收口**，保证卡片数字与列表一致。
+    """
+    conds = _log_filters(
+        login, start=start, end=end, status=status,
+        username=username, export_type=export_type,
+    )
+    row = db.execute(
+        select(
+            func.count(),
+            func.sum(func.if_(WeComExportTask.status == "success", 1, 0)),
+            func.sum(func.if_(WeComExportTask.status == "failed", 1, 0)),
+            func.sum(func.if_(
+                WeComExportTask.status.in_(("pending", "running")), 1, 0)),
+            func.sum(func.if_(WeComExportTask.status == "expired", 1, 0)),
+            func.coalesce(func.sum(func.if_(
+                WeComExportTask.status == "success", WeComExportTask.processed, 0)), 0),
+            func.avg(func.if_(
+                WeComExportTask.status == "success", WeComExportTask.duration_ms, None)),
+            func.max(func.if_(
+                WeComExportTask.status == "success", WeComExportTask.duration_ms, None)),
+        ).where(*conds)
+    ).one()
+    avg_ms = int(row[6]) if row[6] is not None else None
+    max_ms = int(row[7]) if row[7] is not None else None
+    return ExportLogSummary(
+        total=int(row[0] or 0),
+        success=int(row[1] or 0),
+        failed=int(row[2] or 0),
+        running=int(row[3] or 0),
+        expired=int(row[4] or 0),
+        rows_total=int(row[5] or 0),
+        avg_duration_ms=avg_ms,
+        max_duration_ms=max_ms,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -198,6 +198,9 @@ var MODULES = {
     { page: "users", name: "用户管理", perm: "system:user:read" },
     { page: "roles", name: "角色权限配置", perm: "system:role:read" },
     { page: "audit", name: "操作审计", perm: "system:audit:read" },
+    // 导出日志：菜单对全员可见（人人都有导出），**权限收口在后端**——
+    // 无 wecom:export:log 者只看本人记录（前端按 scoped_all 提示），不靠隐藏菜单做安全
+    { page: "exportlog", name: "导出日志" },
     { page: "dbconfig", name: "数据库连接", perm: "system:dbconfig:read" },
     // { page: "reports", name: "报表订阅", perm: "wecom:report:manage" }, // 报表订阅停用（用户裁决 2026-12-02「不加定时发送邮件」，恢复时取消注释）
     { page: "events", name: "客户变更事件", perm: "system:dbconfig:read" }
@@ -508,6 +511,7 @@ function onPageShown(page){
   if(page === "users"){ loadRoleOptions(); loadUsers(); }
   if(page === "roles"){ loadRoleCatalog(); loadRoles(); }
   if(page === "audit"){ loadAudit(); }  /* V1.0 操作审计台账 */
+  if(page === "exportlog"){ exlogEnter(); }else{ if(typeof exlogLeave === "function") exlogLeave(); }  /* 导出日志（feat/export-log-and-perf） */
   if(page === "reports"){ loadReports(); }  /* V1.2-3 FR-REPORT-001：报表订阅 */
   if(page === "dbconfig"){ loadDbConfigs(); }
   if(page === "events"){ loadEvents(); }

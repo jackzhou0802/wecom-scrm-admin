@@ -28,6 +28,7 @@ import io
 import logging
 import os
 import threading
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -53,13 +54,17 @@ EXPORT_DIR = Path(
 # 同时执行的任务数上限（超出排队）；导出是 DB 密集型，不宜并发太多
 MAX_CONCURRENT = max(1, int(os.getenv("SCRM_EXPORT_MAX_CONCURRENT", "2") or 2))
 # 单批取数行数：太小则往返多、太大则单批内存高且进度跳变粗
-BATCH_SIZE = max(100, int(os.getenv("SCRM_EXPORT_BATCH_SIZE", "2000") or 2000))
+# 2026-12-08 性能调优：2000 → 5000。生产实测每批固定开销（SQL 往返 + 维度查询 +
+# Python 组装）占比高，加大批可摊薄；单批内存仍只 ~5MB 量级。
+BATCH_SIZE = max(100, int(os.getenv("SCRM_EXPORT_BATCH_SIZE", "5000") or 5000))
 # 单任务最大导出行数（防误操作拖死库；超出即失败并提示缩小范围）
 MAX_ROWS = max(1000, int(os.getenv("SCRM_EXPORT_MAX_ROWS", "2000000") or 2000000))
 # 文件保留时长（小时）：过期后清理磁盘并置 expired，仍可看历史记录
 TTL_HOURS = max(1, int(os.getenv("SCRM_EXPORT_TTL_HOURS", "24") or 24))
-# 进度回写间隔（每 N 批写一次库，降低写放大；末批必写）
-PROGRESS_EVERY_BATCHES = max(1, int(os.getenv("SCRM_EXPORT_PROGRESS_EVERY", "1") or 1))
+# 进度回写最小间隔（秒）：按时间节流而非按批，避免每批一次 commit 的写放大。
+# 2026-12-08 性能调优：原「每批 commit」在 43 万行下产生 216 次事务提交；
+# 改为时间节流（默认 1s）后降到约 70 次，同时前端轮询（1.5s）仍能拿到平滑进度。
+PROGRESS_MIN_INTERVAL = max(0.2, float(os.getenv("SCRM_EXPORT_PROGRESS_INTERVAL", "1.0") or 1.0))
 
 # 线程池：独立于 asyncio 默认 executor，避免导出挤占其它同步任务
 _EXECUTOR = ThreadPoolExecutor(max_workers=MAX_CONCURRENT, thread_name_prefix="export")
@@ -83,6 +88,10 @@ class Exporter:
     - ``count(db, scope, params)``：预估总行数（提交时算，用于展示范围）
     - ``iter_batches(db, scope, params, batch_size)``：游标分批产出
       ``List[List[str]]``（已加工成字符串单元格），**必须按主键游标推进**
+    - ``write_shards(...)``：可选。**并行写 CSV 分片**（无表头），返回
+      ``[(分片路径, 行数), ...]``（按输出顺序）。实现后引擎优先走此路径——
+      大批量导出靠多连接并行摊薄 MySQL 行传输与 pymysql 解析开销。
+      签名：``write_shards(db, scope, params, batch_size, out_dir, prefix, on_rows)``
     - ``perm``：所需权限点（路由层校验；引擎内二次校验防绕过）
     """
 
@@ -93,6 +102,7 @@ class Exporter:
     count: Callable[[Session, Any, Dict[str, Any]], int]
     iter_batches: Callable[[Session, Any, Dict[str, Any], int], Iterator[List[List[str]]]]
     perm: str
+    write_shards: Optional[Callable[..., List[Tuple[str, int]]]] = None
 
 
 EXPORTERS: Dict[str, Exporter] = {}
@@ -200,6 +210,7 @@ def create_task(
     export_type: str,
     params: Dict[str, Any],
     total: int,
+    client_ip: Optional[str] = None,
 ) -> WeComExportTask:
     """落一条 pending 任务（调用方负责 commit 并触发 submit）。"""
     task = WeComExportTask(
@@ -210,6 +221,7 @@ def create_task(
         status="pending",
         total=int(total or 0),
         processed=0,
+        client_ip=(client_ip or "")[:64] or None,
         creator=username[:64],
         updater=username[:64],
     )
@@ -332,30 +344,45 @@ def _run_task(task_id: int) -> None:
             task.total = total
             db.commit()
 
-            tmp_path = EXPORT_DIR / f"export_{task_id}_{datetime.now():%Y%m%d%H%M%S}.csv.tmp"
+            stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+            tmp_path = EXPORT_DIR / f"export_{task_id}_{stamp}.csv.tmp"
             final_name = exporter.filename(params)
-            final_path = EXPORT_DIR / f"export_{task_id}_{datetime.now():%Y%m%d%H%M%S}.csv"
+            final_path = EXPORT_DIR / f"export_{task_id}_{stamp}.csv"
 
             processed = 0
             batch_no = 0
+            started = time.monotonic()
+            last_report = started
             try:
-                with open(tmp_path, "w", encoding="utf-8-sig", newline="") as fh:
-                    writer = csv.writer(fh)
-                    writer.writerow(exporter.headers)
-                    for batch in exporter.iter_batches(db, scope, params, BATCH_SIZE):
-                        batch_no += 1
-                        if not batch:
-                            continue
-                        for row in batch:
-                            writer.writerow(row)
-                        processed += len(batch)
-                        if batch_no % PROGRESS_EVERY_BATCHES == 0:
-                            task.processed = processed
-                            db.commit()
-                        if processed > MAX_ROWS:
-                            raise RuntimeError(
-                                f"实际导出行数超过上限 {MAX_ROWS}，已中止（请缩小筛选范围）"
-                            )
+                if exporter.write_shards is not None:
+                    # ---- 并行分片模式：多连接并行取数 + 各写各的分片，最后按序拼接 ----
+                    processed = _run_sharded(
+                        db, exporter, scope, params, task_id, tmp_path, final_path,
+                    )
+                else:
+                    # buffering=1MB：减少 write 系统调用（43 万行 ≈ 80MB，
+                    # 默认 8KB 缓冲会产生上万次 syscall）
+                    with open(tmp_path, "w", encoding="utf-8-sig", newline="",
+                              buffering=1024 * 1024) as fh:
+                        writer = csv.writer(fh)
+                        writer.writerow(exporter.headers)
+                        for batch in exporter.iter_batches(db, scope, params, BATCH_SIZE):
+                            batch_no += 1
+                            if not batch:
+                                continue
+                            # 批量写：writerows 比逐行 writerow 少一次 Python 层循环
+                            writer.writerows(batch)
+                            processed += len(batch)
+                            # 进度回写按时间节流（默认 1s），非每批 commit：
+                            # 43 万行下把 216 次事务提交降到约 70 次
+                            now = time.monotonic()
+                            if now - last_report >= PROGRESS_MIN_INTERVAL:
+                                last_report = now
+                                _report_progress(task_id, processed)
+                            if processed > MAX_ROWS:
+                                raise RuntimeError(
+                                    f"实际导出行数超过上限 {MAX_ROWS}，已中止（请缩小筛选范围）"
+                                )
                 os.replace(tmp_path, final_path)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("导出执行失败 task_id=%s", task_id)
@@ -364,18 +391,24 @@ def _run_task(task_id: int) -> None:
                 _fail(db, task, f"导出失败：{_brief(exc)}")
                 return
 
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            file_size = final_path.stat().st_size if final_path.exists() else 0
             task.processed = processed
             task.total = processed  # 以实际落盘行数为准，进度收敛到 100%
             task.file_path = str(final_path)
             task.file_name = final_name
-            task.file_size = final_path.stat().st_size if final_path.exists() else 0
+            task.file_size = file_size
             task.status = "success"
             task.end_time = datetime.now()
+            task.duration_ms = elapsed_ms
+            task.result_summary = (
+                f"成功导出 {processed:,} 行，文件 {_human_size(file_size)}"
+            )[:255]
             task.expire_time = datetime.now() + timedelta(hours=TTL_HOURS)
             db.commit()
             logger.info(
-                "导出完成 task_id=%s type=%s rows=%s size=%s",
-                task_id, task.export_type, processed, task.file_size,
+                "导出完成 task_id=%s type=%s rows=%s size=%s 耗时=%.2fs",
+                task_id, task.export_type, processed, file_size, elapsed_ms / 1000.0,
             )
     except Exception as exc:  # noqa: BLE001  兜底：绝不让线程池吞掉异常
         logger.exception("导出任务整体异常 task_id=%s", task_id)
@@ -391,11 +424,107 @@ def _run_task(task_id: int) -> None:
 
 
 def _fail(db: Session, task: WeComExportTask, message: str) -> None:
-    """落失败终态（error_msg 截断脱敏）。"""
+    """落失败终态（error_msg 截断脱敏 + 耗时/结果摘要，供导出日志页展示）。"""
     task.status = "failed"
     task.error_msg = (message or "导出失败")[:255]
     task.end_time = datetime.now()
+    if task.start_time is not None:
+        try:
+            task.duration_ms = int(
+                (task.end_time - task.start_time).total_seconds() * 1000
+            )
+        except (TypeError, ValueError):
+            task.duration_ms = None
+    task.result_summary = f"失败：{(message or '导出失败')[:120]}"[:255]
     db.commit()
+
+
+def _run_sharded(
+    db: Session,
+    exporter: Exporter,
+    scope,
+    params: Dict[str, Any],
+    task_id: int,
+    tmp_path: Path,
+    final_path: Path,
+) -> int:
+    """并行分片导出：worker 各写分片 → 按序拼接成最终 CSV（含表头）。
+
+    返回落盘总行数。进度由 ``on_rows`` 回调累加回写（时间节流）。
+    拼接走 ``shutil.copyfileobj`` 流式复制，内存恒定（80MB 文件也只占 1MB 缓冲）。
+    """
+    import shutil
+    import threading as _threading
+
+    shard_dir = tmp_path.parent
+    prefix = f"export_{task_id}_shard"
+    lock = _threading.Lock()
+    state = {"rows": 0, "last": time.monotonic()}
+
+    def _on_rows(n: int) -> None:
+        with lock:
+            state["rows"] += n
+            now = time.monotonic()
+            if now - state["last"] >= PROGRESS_MIN_INTERVAL:
+                state["last"] = now
+                rows = state["rows"]
+            else:
+                return
+        if rows > MAX_ROWS:
+            raise RuntimeError(
+                f"实际导出行数超过上限 {MAX_ROWS}，已中止（请缩小筛选范围）"
+            )
+        _report_progress(task_id, rows)
+
+    shards = exporter.write_shards(
+        db, scope, params, BATCH_SIZE, str(shard_dir), prefix, _on_rows,
+    )
+    try:
+        with open(tmp_path, "wb") as out:
+            # 表头（BOM + UTF-8）：分片本身不含表头
+            out.write("\ufeff".encode("utf-8"))
+            buf = io.StringIO()
+            csv.writer(buf).writerow(exporter.headers)
+            out.write(buf.getvalue().encode("utf-8"))
+            for path, _rows in shards:
+                with open(path, "rb") as f:
+                    shutil.copyfileobj(f, out, length=1024 * 1024)
+    finally:
+        for path, _rows in shards:
+            _cleanup_file(Path(path))
+    total = sum(r for _, r in shards)
+    logger.info(
+        "分片导出拼接完成 task_id=%s shards=%s rows=%s", task_id, len(shards), total
+    )
+    return total
+
+
+def _report_progress(task_id: int, processed: int) -> None:
+    """进度回写（**独立短会话**）。
+
+    不复用导出主会话的原因：主会话正在跑游标查询与写盘，中途 commit 会让
+    读事务反复提交/重开；独立会话只做一次 UPDATE，语义清晰且不干扰取数。
+    失败仅告警——进度只是展示信息，不能让导出本身失败。
+    """
+    try:
+        with SessionLocal() as db:
+            db.execute(
+                update(WeComExportTask)
+                .where(WeComExportTask.id == task_id)
+                .values(processed=int(processed), update_time=datetime.now())
+            )
+            db.commit()
+    except Exception:  # noqa: BLE001
+        logger.warning("导出进度回写失败 task_id=%s（不影响导出本身）", task_id)
+
+
+def _human_size(num_bytes: int) -> str:
+    n = float(num_bytes or 0)
+    if n < 1024:
+        return f"{int(n)} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / 1024 / 1024:.1f} MB"
 
 
 def _brief(exc: Exception) -> str:
@@ -458,6 +587,14 @@ def recover_crashed(db: Session) -> int:
         task.status = "failed"
         task.error_msg = "服务重启导致导出中断，请重新提交"
         task.end_time = datetime.now()
+        if task.start_time is not None:
+            try:
+                task.duration_ms = int(
+                    (task.end_time - task.start_time).total_seconds() * 1000
+                )
+            except (TypeError, ValueError):
+                task.duration_ms = None
+        task.result_summary = "失败：服务重启导致导出中断"
     if rows:
         db.commit()
         logger.warning("启动期恢复：%s 个中断的导出任务已置 failed", len(rows))

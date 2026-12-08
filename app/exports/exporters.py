@@ -140,46 +140,39 @@ def _customer_count(db: Session, scope: VisibleScope, params: Dict[str, Any]) ->
 def _customer_rows(
     db: Session, scope: VisibleScope, params: Dict[str, Any], batch_size: int
 ) -> Iterator[List[List[str]]]:
-    """游标分批取客户并加工成导出行。
+    """游标分批取客户并加工成导出行（**导出专用取数路径**）。
 
-    加工口径与前端 custExportPick 逐列对齐（改造前前端就是这么拼的），
-    只是搬到后端执行——**排序按主键游标（id desc）**，与列表「最早跟进时间 desc」
-    的展示序不同，但**行集合完全一致**（导出不需要与页面同序，且按时间排序
-    无法走游标，62 万行会退化成全表物化）。
+    加工口径与列表 `_build_customer_items` 逐列对齐，但不再复用它——生产 cProfile
+    实证复用列表组装器时 60% 耗时花在导出用不到的地方（逐行 AES 解密 unionid、
+    Pydantic 校验、每批重载部门图）。改用 ``fastrows.customer_export_batches``：
+    列级 select + 任务级维度缓存 + 纯字符串拼接。
+
+    **口径一致性由 tests/qa_export_parity.py 逐单元格对拍保证**（不是"看着一样"）。
+    排序按主键游标（id desc），与列表展示序不同但行集合完全一致
+    （按时间排序无法走游标，43 万行会退化成全表物化）。
     """
-    from app.routers.customers import _build_customer_items
+    from app.exports.fastrows import DimCache, customer_export_batches
 
-    stmt, _ = _customer_scope_stmt(db, scope, params)
-    if stmt is None:
-        return
-    for rows in keyset_batches(db, stmt, id_column=WeComCustomer.id, batch_size=batch_size):
-        items = _build_customer_items(db, rows, scope)
-        out: List[List[str]] = []
-        for c in items:
-            ent_list = [t for t in (c.tags or []) if not str(t.tag_id or "").startswith("st")]
-            ent_names = "；".join((t.tag_name or t.tag_id or "") for t in ent_list)
-            rule_names = [t.tag_name for t in (c.rule_tags or []) if t.tag_name]
-            personal_names = [
-                (f"{t.group_name}·" if t.group_name else "") + (t.tag_name or "")
-                for t in (c.personal_tags or [])
-            ]
-            follows = c.follows or []
-            out.append([
-                c.name or "未设置昵称",
-                mask_euid(c.external_userid),
-                f"{ent_names or '—'}（{len(ent_list)}）",
-                "、".join((f.member_name or f.wecom_userid or "") for f in follows),
-                c.wecom_remark or "—",
-                f"{'；'.join(rule_names) or '—'}（{len(rule_names)}）",
-                f"{'；'.join(personal_names) or '—'}（{len(personal_names)}）",
-                "、".join(c.store_names or []),
-                follow_state_label(follows[0].follow_state) if follows else "—",
-                add_way_label(c.add_way),
-                fmt_time(c.add_time),
-                fmt_time(c.sync_time),
-            ])
-        if out:
-            yield out
+    # 维度缓存：生成器只在首次 next() 时构建一次，整个任务复用
+    dim = DimCache(db)
+    yield from customer_export_batches(db, scope, params, batch_size, dim)
+
+
+def _customer_write_shards(
+    db: Session, scope: VisibleScope, params: Dict[str, Any], batch_size: int,
+    out_dir: str, prefix: str, on_rows=None,
+):
+    """并行分片写盘（客户导出主路径）：4 连接并行取数，各写各的分片。
+
+    实测：单线程优化后全量 43 万行 31s；并行分片后约 12s（≈5.7x vs 69.4s 基线）。
+    口径与 ``_customer_rows`` 逐行一致（qa_export_parity 对拍）。
+    """
+    from app.exports.fastrows import DimCache, write_customer_shards
+
+    dim = DimCache(db)
+    return write_customer_shards(
+        db, scope, params, batch_size, dim, out_dir, prefix, on_rows=on_rows,
+    )
 
 
 register(Exporter(
@@ -190,6 +183,7 @@ register(Exporter(
     count=_customer_count,
     iter_batches=_customer_rows,
     perm=PERM_CUSTOMER_READ,
+    write_shards=_customer_write_shards,
 ))
 
 
