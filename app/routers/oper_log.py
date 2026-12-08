@@ -717,7 +717,10 @@ def oper_log_alert_set_status(
         and alert.userid != SENTINEL_COMPANY
         and alert.userid not in scope.wecom_userids
     ):
-        raise HTTPException(status_code=403, detail="无权处理该预警（超出可见范围）")
+        # 统一按「不存在」返回 404（与 moments / customers / exports / contactway
+        # 的防探测口径一致）：403 会泄露「该 alert_id 存在」，低权限账号可用
+        # 403/404 差异枚举预警记录（QA 报告 P2-2）。
+        raise HTTPException(status_code=404, detail="预警记录不存在")
     if alert.status == body.status:
         return {"id": alert.id, "status": alert.status, "changed": False}
     alert.status = body.status

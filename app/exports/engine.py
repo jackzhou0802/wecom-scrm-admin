@@ -398,6 +398,21 @@ def _run_task(task_id: int) -> None:
 
             elapsed_ms = int((time.monotonic() - started) * 1000)
             file_size = final_path.stat().st_size if final_path.exists() else 0
+
+            # 导出期间用户可能已在页面点了删除（deleted=1）：此时**不得回写产物**，
+            # 否则记录已被软删（列表/日志页都过滤 deleted=0），文件却永久滞留在磁盘上
+            # 无人可见也无人可删（QA 报告 P2-1 实证）。必须 refresh —— 当前 Session
+            # 里的 task 是执行开始时读到的快照，感知不到中途的并发删除。
+            db.refresh(task)
+            if task.deleted == 1:
+                _cleanup_file(final_path)
+                _cleanup_file(tmp_path)
+                logger.info(
+                    "导出任务已被用户删除，产物已丢弃 task_id=%s rows=%s",
+                    task_id, processed,
+                )
+                return
+
             task.processed = processed
             task.total = processed  # 以实际落盘行数为准，进度收敛到 100%
             task.file_path = str(final_path)
@@ -554,14 +569,19 @@ def _cleanup_file(path: Optional[Path]) -> None:
 # 过期清理 / 崩溃恢复
 # ---------------------------------------------------------------------------
 def cleanup_expired(db: Session, now: Optional[datetime] = None) -> int:
-    """清理过期文件并置 expired（保留任务记录供前端展示历史）。返回清理条数。"""
+    """清理过期文件并置 expired（保留任务记录供前端展示历史）。返回清理条数。
+
+    **不过滤 deleted**：软删任务的产物同样必须回收。删除接口只清当时已落盘的
+    file_path；导出中途被删的任务由 _run_task 丢弃产物，但历史上（或异常路径下）
+    仍可能留下「已软删 + success + 有文件」的记录，若按 deleted==0 过滤会永久滞留
+    磁盘且用户看不到也删不掉（QA 报告 P2-1 实证）。
+    """
     now = now or datetime.now()
     rows = db.execute(
         select(WeComExportTask).where(
             WeComExportTask.status == "success",
             WeComExportTask.expire_time.is_not(None),
             WeComExportTask.expire_time <= now,
-            WeComExportTask.deleted == 0,
         )
     ).scalars().all()
     cleaned = 0
