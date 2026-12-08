@@ -207,6 +207,12 @@ def part_b():
             check("file_path 未回写", t.file_path is None, repr(t.file_path))
             check("file_size 未回写", not t.file_size, repr(t.file_size))
             check("status 未置 success", t.status != "success", t.status)
+            # 2026-12-08 口径修正：软删任务必须落终态，否则永久停在 running
+            check("status 已收敛为 failed（不得停在 running/pending）",
+                  t.status == "failed", t.status)
+            check("error_msg 说明已被删除", "删除" in (t.error_msg or ""), t.error_msg)
+            check("end_time 已回写", t.end_time is not None, str(t.end_time))
+            check("result_summary 已回写", bool(t.result_summary), str(t.result_summary))
             leftovers = [
                 f for f in os.listdir(engine.EXPORT_DIR)
                 if f.startswith(f"export_{tid}_")
@@ -215,7 +221,29 @@ def part_b():
             db.query(WeComExportTask).filter(WeComExportTask.username == "qa_b6").delete()
             db.commit()
 
-            # 7) 回归：正常任务必须照旧成功
+            # 6b) 任务在开始执行前就已软删 → 不执行，但必须落终态（不得停在 pending）
+            print("\n[6b] 执行前已软删（deleted=1, pending）→ 不执行 + 落终态")
+            t6b = WeComExportTask(
+                user_id=1, username="qa_b6b", export_type="qa_fake", params="{}",
+                status="pending", total=0, processed=0, deleted=1,
+                create_time=datetime.now() - timedelta(minutes=1),
+                creator="qa_b6b", updater="qa_b6b",
+            )
+            db.add(t6b)
+            db.commit()
+            tid6b = t6b.id
+
+        engine._run_task(tid6b)
+
+        with SessionLocal() as db:
+            t6b = db.get(WeComExportTask, tid6b)
+            check("status=failed（非 pending）", t6b.status == "failed", t6b.status)
+            check("未产出文件", not t6b.file_path, repr(t6b.file_path))
+            check("error_msg 说明已删除", "删除" in (t6b.error_msg or ""), t6b.error_msg)
+            db.query(WeComExportTask).filter(WeComExportTask.username == "qa_b6b").delete()
+            db.commit()
+
+        with SessionLocal() as db:
             print("\n[7] 回归：deleted=0 的正常任务 → 照旧 success 且文件落库")
             t2 = WeComExportTask(
                 user_id=1, username="qa_b7", export_type="qa_fake", params="{}",

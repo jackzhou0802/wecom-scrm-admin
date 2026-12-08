@@ -88,7 +88,6 @@ def main():
         print("\n[1] running 超过阈值 → 应置 failed")
         t = mk(db, status="running", start_min_ago=40, create_min_ago=40)
         db.commit()
-        tid = t.id
         n = engine.reap_stale_tasks(db)
         db.refresh(t)
         check("返回回收条数=1", n == 1, f"n={n}")
@@ -103,7 +102,6 @@ def main():
         print("\n[2] running 未超阈值（2 分钟）→ 必须原样保留")
         t2 = mk(db, status="running", start_min_ago=2, create_min_ago=2)
         db.commit()
-        tid2 = t2.id
         n = engine.reap_stale_tasks(db)
         db.refresh(t2)
         check("返回 0 条", n == 0, f"n={n}")
@@ -130,14 +128,36 @@ def main():
         check("返回 0 条", n == 0, f"n={n}")
         check("status 仍 pending", t4.status == "pending", t4.status)
 
-        # ---------- 5. 不该收：已软删 ----------
-        print("\n[5] 已软删（deleted=1）的超时任务 → 不得触碰")
-        t5 = mk(db, status="running", start_min_ago=60, create_min_ago=60, deleted=1)
+        # ---------- 5. 该收的：已软删的超时任务（2026-12-08 口径修正） ----------
+        print("\n[5] 已软删（deleted=1）的超时任务 → 同样必须回收（状态收敛）")
+        # 口径修正：软删只代表用户不想再看到这条记录，不代表任务还在跑。原先按
+        # deleted==0 过滤，导致软删的僵死记录永久停在 running（线上 id=1/6/11 实证
+        # 存活 6 小时以上）。可见性由列表/日志页的 deleted==0 过滤负责，与回收无关。
+        tmp5 = "/tmp/qa_stale_reap_deleted.csv"
+        with open(tmp5, "w", encoding="utf-8") as f:
+            f.write("a,b\n1,2\n")
+        t5 = mk(db, status="running", start_min_ago=60, create_min_ago=60, deleted=1,
+                file_path=tmp5, file_size=8)
         db.commit()
         n = engine.reap_stale_tasks(db)
         db.refresh(t5)
-        check("返回 0 条", n == 0, f"n={n}")
-        check("status 仍 running", t5.status == "running", t5.status)
+        check("返回 1 条", n == 1, f"n={n}")
+        check("status=failed", t5.status == "failed", t5.status)
+        check("deleted 标记保留（不因回收而复活）", t5.deleted == 1, str(t5.deleted))
+        check("end_time 已回写", t5.end_time is not None, str(t5.end_time))
+        check("半成品文件已清", not os.path.exists(tmp5), str(os.path.exists(tmp5)))
+        check("file_size 已置 0", t5.file_size == 0, str(t5.file_size))
+
+        # ---------- 5b. recover_crashed 同样不得放过软删僵死记录 ----------
+        print("\n[5b] recover_crashed 对 deleted=1 的 running 任务 → 应置 failed")
+        t5b = mk(db, status="running", start_min_ago=5, create_min_ago=5, deleted=1)
+        db.commit()
+        n = engine.recover_crashed(db)
+        db.refresh(t5b)
+        # 用 >=1：recover_crashed 不按 username 过滤，QA 库若残留其他 running 记录也会被收
+        check("返回条数>=1（含本条）", n >= 1, f"n={n}")
+        check("status=failed", t5b.status == "failed", t5b.status)
+        check("error_msg 提示重启中断", "重启" in (t5b.error_msg or ""), t5b.error_msg)
 
         # ---------- 6. 不该收：终态任务 ----------
         print("\n[6] success / failed / expired 终态任务 → 不得触碰")
