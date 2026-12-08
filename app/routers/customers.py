@@ -38,7 +38,6 @@ from app.data_scope import VisibleScope, apply_follow_member_scope, get_visible_
 from app.db import get_db
 from app.models import (
     SystemAuthLog,
-    WeComAccessConfig,
     WeComCorpTag,
     WeComCustomer,
     WeComCustomerFollow,

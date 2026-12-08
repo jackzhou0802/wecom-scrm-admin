@@ -33,7 +33,7 @@ import logging
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Optional, Set
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -512,7 +512,7 @@ async def _process_item(
         tracker.log(OBJECT_MSG, object_key, "skip", ok=False,
                     error_code="DECRYPT", error_msg=str(exc))
         return
-    except (json.JSONDecodeError, TypeError) as exc:
+    except (json.JSONDecodeError, TypeError):
         _write_deadletter(db, item, FAIL_PARSE_FAILED, _item_summary(item))
         tracker.log(OBJECT_MSG, object_key, "skip", ok=False,
                     error_code="PARSE", error_msg="明文非 JSON")

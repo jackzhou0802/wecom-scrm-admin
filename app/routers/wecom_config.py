@@ -144,7 +144,7 @@ def _resolve_secrets(
     - app_secret：自建应用（客户 API）必测
     - directory_secret：通讯录同步 Secret；未单独配置时与 app 相同则测一次即可
     """
-    from app.wecom_creds import decrypt_api_secret, decrypt_directory_secret, has_api_secret
+    from app.wecom_creds import decrypt_api_secret, has_api_secret
 
     corp_id = (req.corp_id or "").strip() or None
     app = req.app_secret or None

@@ -21,26 +21,21 @@ import logging
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.data_scope import VisibleScope, apply_follow_member_scope
 from app.exports.engine import (
     Exporter,
     _csv_safe,
-    add_way_label,
     fmt_time,
-    follow_state_label,
     keyset_batches,
-    mask_euid,
     register,
 )
 from app.loss_classify import LOSS_TYPE_UNKNOWN, loss_type_name
 from app.models import (
     WeComCustomer,
     WeComCustomerFollow,
-    WeComCustomerRuleTag,
-    WeComCustomerTag,
     WeComFollowLossEvent,
     WeComGroupStatDaily,
     WeComMember,
@@ -245,12 +240,11 @@ def _loss_count(db: Session, scope: VisibleScope, params: Dict[str, Any]) -> int
 def _loss_rows(
     db: Session, scope: VisibleScope, params: Dict[str, Any], batch_size: int
 ) -> Iterator[List[List[str]]]:
-    from app.routers.stats import _member_store_ids_cached, _store_names
+    from app.routers.stats import _store_names
 
     stmt = _loss_stmt(db, scope, params)
     if stmt is None:
         return
-    m2stores = _member_store_ids_cached(db)
     for rows in keyset_batches(
         db, stmt, id_column=WeComFollowLossEvent.id, batch_size=batch_size
     ):

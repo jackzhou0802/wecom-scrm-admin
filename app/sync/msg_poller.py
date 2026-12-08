@@ -23,7 +23,6 @@ SCRM_MSG_POLL_MAX_SECONDS / SCRM_MSG_POLL_WINDOW_HOURS / SCRM_MSG_POLL_TICK_SECO
 import asyncio
 import logging
 import os
-import time
 from datetime import datetime, timedelta
 from typing import List, Optional
 

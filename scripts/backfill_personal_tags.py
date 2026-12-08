@@ -15,7 +15,6 @@ errcode!=0 / 异常 → mark_rule_tag_failed（state.tag_count=-1）后跳过。
 """
 import asyncio
 import json
-import os
 import sys
 import time
 from pathlib import Path

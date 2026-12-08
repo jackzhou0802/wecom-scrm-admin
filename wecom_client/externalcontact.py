@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from wecom_client.contacts import WeComApiError, decode_response_json, sanitize_errmsg
+from wecom_client.contacts import WeComApiError, decode_response_json
 from wecom_client.rate_limit import RateLimiter
 from wecom_client.token import (
     HTTP_TIMEOUT_SECONDS,

@@ -1,0 +1,38 @@
+# 提交侧质量门禁（2026-12-08 质检后建立）
+#
+# 设计取舍：
+# - ruff 用 `repo: local` + `language: system`，直接用本机已装的 ruff，不联网下载依赖
+#   （离线/内网环境也能跑；pre-commit 默认会去 GitHub 拉 hook 仓库）
+# - 只拦**真 bug 类**（F = pyflakes：未定义名/未使用导入/未使用变量；E9 = 语法错误），
+#   不引入风格噪音——本项目存量风格问题上千条，全量拦会让门禁形同虚设
+# - 发布侧另有 stage1 的 compileall 硬闸（生产 venv 无 ruff），两者互补
+#
+# 首次启用：pip install pre-commit && pre-commit install
+# 手动全量跑：pre-commit run --all-files
+
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-bug-class
+        name: ruff（真 bug 类 F,E9）
+        entry: ruff check --select F,E9 --fix
+        language: system
+        types: [python]
+        # 历史迁移脚本是一次性产物，不参与门禁
+        exclude: ^migrations/versions/
+
+      - id: compile-check
+        name: 语法检查（compileall）
+        entry: python -m py_compile
+        language: system
+        types: [python]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]

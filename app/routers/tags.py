@@ -26,7 +26,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import schemas
-from app.crypto import DecryptError, EnvelopeCipher, safe_decrypt
+from app.crypto import DecryptError
 from app.db import get_db
 from app.models import (
     SystemAuthLog,

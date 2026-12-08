@@ -38,7 +38,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import schemas
-from app.crypto import DecryptError, EnvelopeCipher, safe_decrypt
+from app.crypto import DecryptError
 from app.data_scope import VisibleScope, get_visible_scope
 from app.db import get_db
 from app.models import (
@@ -611,7 +611,8 @@ async def transfer_group_owner(
     - 企微返回 failed_chat_list：不在列表 = 成功 → 本地改写群主
     """
     scope = get_visible_scope(login, db)
-    from_member = _load_member(db, body.from_userid)
+    # 前置校验：原群主须存在于本地通讯录（不存在 → 404）。返回值用不到，但**不能删调用**。
+    _load_member(db, body.from_userid)
     to_member = _load_member(db, body.new_owner)
     _check_scope_covers(scope, body.from_userid, body.new_owner)
     if to_member.status != 1:

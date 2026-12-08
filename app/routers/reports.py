@@ -14,7 +14,7 @@ SMTP 配置走 env（SCRM_SMTP_*），本 API 不读取不回显任何 SMTP 凭�
 """
 import logging
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select

@@ -8,7 +8,12 @@ import time
 
 QA_DSN = "mysql+pymysql://wecom_admin:f7e17aa630f6467bfd6fef4e9f307068@127.0.0.1:3306/wecom_admin_qa_roleperm?charset=utf8mb4"
 os.environ["DATABASE_URL"] = QA_DSN
-sys.path.insert(0, "/tmp/msd_qa/wecom-admin-export")
+# 必须指向**本项目根**，不能写死某个副本的绝对路径——否则在任何目录下跑都会加载
+# 别的副本代码，测出来的 PASS 是假绿灯（2026-12-08 实证：原写死
+# /tmp/msd_qa/wecom-admin-export，导致 QA 回归根本没测到当前代码）。
+_PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PROJECT_DIR not in sys.path:
+    sys.path.insert(0, _PROJECT_DIR)
 
 PASS = 0
 FAIL = 0
@@ -33,7 +38,7 @@ def main():
     print("\n[1] alembic upgrade head")
     r = subprocess.run(
         ["/opt/apps/wecom-admin/venv/bin/python", "-m", "alembic", "upgrade", "head"],
-        cwd="/tmp/msd_qa/wecom-admin-export", capture_output=True, text=True,
+        cwd=_PROJECT_DIR, capture_output=True, text=True,
     )
     print("  " + (r.stdout or r.stderr).strip().replace("\n", "\n  ")[-400:])
     check("迁移执行成功", r.returncode == 0, f"rc={r.returncode}")

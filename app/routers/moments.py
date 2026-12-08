@@ -38,7 +38,6 @@ moment_id 由后台轮询（app/sync/moment_poller.py 阶段 A）经 get_moment_
 取得后才进入「待发表」。创建端点 P95 ≤3s（企微侧耗时除外）：只发一次出站 +
 一次任务落库 + 一次审计写，不等待创建结果。
 """
-import asyncio
 import base64
 import binascii
 import json

@@ -35,7 +35,6 @@ from app.sync.rule_tags import refresh_rule_tag_budget
 from app.sync.customer_common import (
     OBJECT_CUSTOMER,
     OBJECT_FOLLOW,
-    entries_to_maps,
     refresh_customer_tags,
     release_stale_follows,
     upsert_contact_details,

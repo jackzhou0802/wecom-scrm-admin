@@ -59,7 +59,6 @@ from app.models import (
 )
 from app.sync.moment_receipt import (
     _import_remote_moment,
-    _upsert_interaction,
     bulk_upsert_send_details,
     bulk_upsert_visible_details,
 )
@@ -468,7 +467,6 @@ def aggregate_store_daily(db: Session, d: date, moments: List[Dict[str, Any]],
     from app.moment_alerts import _user_store_map
 
     uid_stores = _user_store_map(db, sorted({r["userid"] for r in reach_rows}))
-    ctype = {str(m.get("moment_id")): m.get("create_type") for m in moments}
 
     agg: Dict[int, dict] = {}
     unassigned = 0
@@ -553,7 +551,6 @@ def upsert_store_daily(db: Session, d: date, records: List[dict],
     fields = ("personal_cnt", "corp_cnt", "sender_cnt", "visible_cnt", "corp_visible",
               "personal_visible", "delivered_cnt", "undelivered_cnt",
               "comment_cnt", "like_cnt", "api_calls")
-    now = datetime.now()
     upserted = 0
     for rec in records:
         row = existing.get(rec["store_dept_id"])

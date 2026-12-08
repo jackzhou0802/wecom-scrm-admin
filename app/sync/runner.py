@@ -17,7 +17,7 @@ from typing import Optional, Set
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.crypto import DecryptError, EnvelopeCipher, safe_decrypt
+from app.crypto import DecryptError
 from app.data_scope import invalidate_scope_cache
 from app.db import SessionLocal
 from app.models import WeComAccessConfig, WeComCustomerInitTask, WeComSyncTask

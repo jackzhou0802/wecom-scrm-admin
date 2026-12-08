@@ -228,7 +228,6 @@ def evaluate_alerts(db: Session, stat_date: Optional[date] = None) -> int:
         return 0
 
     created = 0
-    now = datetime.now()
     for rule in rules:
         try:
             if rule.metric not in METRIC_COLUMNS:

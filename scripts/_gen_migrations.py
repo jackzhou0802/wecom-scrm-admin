@@ -11,7 +11,6 @@ render_python_code 生成「等价于 autogenerate 对 MySQL 生成」的迁移�
   migrations/versions/0001_w1_w10_baseline.py   （28 张既有表 baseline）
   migrations/versions/0002_chatarchive_6_tables.py（会话存档 6 张新表）
 """
-import os
 from pathlib import Path
 
 from alembic.autogenerate import render_python_code

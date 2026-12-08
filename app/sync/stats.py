@@ -256,7 +256,6 @@ async def run_stats_sync(
     start_ts = int(start_dt.timestamp())
     end_ts = int((start_dt + timedelta(days=1)).timestamp())
 
-    now = tracker.now
     dept_index = _load_dept_index(db)
     member_dept_cache: Dict[str, Optional[int]] = {}
     # 成员级成败计数（状态判定用）：单查成功但 0 行是正常现象（成员当日无行为

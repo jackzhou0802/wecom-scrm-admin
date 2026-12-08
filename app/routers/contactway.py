@@ -23,7 +23,6 @@
 """
 import json
 import logging
-from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import schemas
-from app.crypto import DecryptError, EnvelopeCipher, safe_decrypt
+from app.crypto import DecryptError
 from app.db import get_db
 from app.models import SystemAuthLog, WeComAccessConfig, WeComContactWay, WeComMember
 from app.rbac import PERM_CONTACTWAY_CONFIG, LoginUser, require_perm
@@ -171,7 +170,6 @@ async def create_contact_way(
         ) from exc
     config_id = str(data.get("config_id") or "")
     qr_code = data.get("qr_code") or None
-    now = datetime.now()
     row = WeComContactWay(
         config_id=config_id,
         way_name=body.way_name[:64],

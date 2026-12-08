@@ -42,6 +42,16 @@ fi
 echo "== front-end version tags"
 grep -n '?v=' "$REL/static/index.html" || true
 
+# 语法门禁（零依赖）：生产 venv 未装 ruff/flake8，只有 compileall 是可靠的硬闸。
+# 能抓出语法/缩进错误——2026-12-08 质检发现 40 处 F401、10 处 F841 都属"能编译但有隐患"，
+# 那些由提交侧 pre-commit 的 ruff 拦；这里只保证「能编译」这一最低底线。
+echo "== syntax gate (compileall)"
+sudo -n "$APP/venv/bin/python" -m compileall -q "$REL/app" "$REL/wecom_client" \
+  "$REL/migrations" "$REL/scripts" > /tmp/stage1_compile.log 2>&1 \
+  || { echo "FATAL: 语法检查未通过，release 未切换"; tail -30 /tmp/stage1_compile.log; exit 1; }
+sudo -n find "$REL" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+echo "compileall OK"
+
 echo "== backup old release"
 sudo -n tar czf "$APP/backup_$(echo "$REL_NAME" | tr -d ':')".tar.gz -C "$APP/releases" "$(basename "$BASE")"
 ls -lh "$APP"/backup_*.tar.gz | tail -1

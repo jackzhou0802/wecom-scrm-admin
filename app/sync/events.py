@@ -23,13 +23,13 @@ import logging
 import os
 import xml.etree.ElementTree as ET
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Optional, Set, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import WeComEvent, WeComSyncTask, WeComTransferRecord
+from app.models import WeComEvent, WeComTransferRecord
 from app.sync.contacts import _TaskTracker, _error_of
 from app.sync.rule_tags import refresh_rule_tag_budget
 from app.sync.task_status import final_task_status
