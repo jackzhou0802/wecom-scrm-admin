@@ -36,7 +36,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -65,6 +65,11 @@ TTL_HOURS = max(1, int(os.getenv("SCRM_EXPORT_TTL_HOURS", "24") or 24))
 # 2026-12-08 性能调优：原「每批 commit」在 43 万行下产生 216 次事务提交；
 # 改为时间节流（默认 1s）后降到约 70 次，同时前端轮询（1.5s）仍能拿到平滑进度。
 PROGRESS_MIN_INTERVAL = max(0.2, float(os.getenv("SCRM_EXPORT_PROGRESS_INTERVAL", "1.0") or 1.0))
+
+# 僵死判定阈值（分钟）：running/pending 超过此时长无终态即视为中断。
+# 实测最大导出（43 万行）12.4s，MAX_ROWS=200 万行约 1 分钟量级，30 分钟有 30 倍余量，
+# 不会误杀正常任务。宁可放宽也不误杀——误杀会丢真实导出结果。
+STALE_MINUTES = max(5, int(os.getenv("SCRM_EXPORT_STALE_MINUTES", "30") or 30))
 
 # 线程池：独立于 asyncio 默认 executor，避免导出挤占其它同步任务
 _EXECUTOR = ThreadPoolExecutor(max_workers=MAX_CONCURRENT, thread_name_prefix="export")
@@ -601,6 +606,73 @@ def recover_crashed(db: Session) -> int:
     return len(rows)
 
 
+def reap_stale_tasks(
+    db: Session,
+    now: Optional[datetime] = None,
+    stale_minutes: Optional[int] = None,
+) -> int:
+    """运行期僵死回收：把长时间停在 running/pending 的任务置 failed。
+
+    背景（2026-12-08 线上实证）：`recover_crashed` 只在服务启动时跑一次，运行期
+    卡住的任务（进程被 kill、线程异常、spawn 子进程失败导致父任务挂起）会**永久**
+    显示「生成中」，只能靠重启恢复。发布验证时就留下过 2 条这样的记录。
+
+    判定口径：以 start_time 为准（pending 未开始则退回 create_time），超过
+    `stale_minutes` 仍无终态即判僵死。阈值默认 30 分钟，相对实测最大导出耗时
+    （43 万行 12.4s）有 30 倍以上余量，不会误杀正常任务。
+
+    与 recover_crashed 的差异：后者无条件回收（进程已重启，旧任务必然已死），
+    本函数按时间阈值回收（进程仍在跑，必须避免误杀在途任务）。
+    """
+    now = now or datetime.now()
+    minutes = STALE_MINUTES if stale_minutes is None else max(1, int(stale_minutes))
+    deadline = now - timedelta(minutes=minutes)
+    rows = db.execute(
+        select(WeComExportTask).where(
+            WeComExportTask.status.in_(("running", "pending")),
+            WeComExportTask.deleted == 0,
+            # start_time 有值按 start_time 判；pending 未开始则按 create_time 判
+            or_(
+                and_(
+                    WeComExportTask.start_time.is_not(None),
+                    WeComExportTask.start_time <= deadline,
+                ),
+                and_(
+                    WeComExportTask.start_time.is_(None),
+                    WeComExportTask.create_time.is_not(None),
+                    WeComExportTask.create_time <= deadline,
+                ),
+            ),
+        )
+    ).scalars().all()
+    for task in rows:
+        task.status = "failed"
+        task.error_msg = (
+            f"导出中断：超过 {minutes} 分钟未完成（任务超时），请重新提交"
+        )
+        task.end_time = now
+        base = task.start_time or task.create_time
+        try:
+            task.duration_ms = int((now - base).total_seconds() * 1000) if base else None
+        except (TypeError, ValueError):
+            task.duration_ms = None
+        task.result_summary = f"失败：超过 {minutes} 分钟未完成（任务超时）"
+        # 僵死任务不会有可用产物，兜底清掉半成品文件，避免占盘
+        # 注意：file_size 是 NOT NULL 列（default 0），只能置 0 不能置 None
+        if task.file_path:
+            _cleanup_file(Path(task.file_path))
+            task.file_path = None
+            task.file_size = 0
+    if rows:
+        db.commit()
+        logger.warning(
+            "运行期僵死回收：%s 个超时导出任务已置 failed（阈值 %s 分钟）",
+            len(rows),
+            minutes,
+        )
+    return len(rows)
+
+
 def register_cleanup_job(scheduler) -> None:
     """注册导出文件过期清理定时任务（每日 03:30，避开同步任务高峰）。"""
     try:
@@ -618,6 +690,31 @@ def register_cleanup_job(scheduler) -> None:
     scheduler.add_job(
         _run, trigger="cron", hour=3, minute=30,
         id="export_cleanup", name="导出文件过期清理（每日 03:30）",
+    )
+
+
+def register_stale_reap_job(scheduler) -> None:
+    """注册运行期僵死回收任务（每 10 分钟）。
+
+    与「每日 03:30 过期清理」并列：那个清文件，这个清卡住的状态。
+    间隔取 10 分钟而非更密——回收本身不紧急，且避免无谓的 DB 扫描。
+    """
+    try:
+        scheduler.remove_job("export_stale_reap")
+    except Exception:  # noqa: BLE001  首次注册无此 job
+        pass
+
+    def _run() -> None:
+        try:
+            with SessionLocal() as db:
+                reap_stale_tasks(db)
+        except Exception:  # noqa: BLE001
+            logger.exception("导出任务僵死回收失败")
+
+    scheduler.add_job(
+        _run, trigger="interval", minutes=10,
+        id="export_stale_reap",
+        name=f"导出任务僵死回收（每 10 分钟，阈值 {STALE_MINUTES} 分钟）",
     )
 
 
