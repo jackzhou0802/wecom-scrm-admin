@@ -69,12 +69,9 @@ W8_METRIC = "negative_feedback"
 W8_DIMENSION = "store"
 
 # 操作类型码 → 是否会触发预警（契约第一节「操作类型码」表；仅 2/4/21 为 true）
-ALERTED_OPER_TYPES: Set[int] = {2, 4, 21}
-
-# 兜底操作类型中文名（app/oper_types.py 由规则引擎 agent 创建，缺失时用本表）
-# 操作类型中文名：**单一来源** app/oper_types.py（2026-12-04 payload 实证校正）。
-# 不再保留本地副本——三份副本（oper_types / 本文件 / admin.js）正是 12-04 映射冲突的
-# 根源（当时本文件与 oper_types 都按错误枚举写，与前端线上校准结果冲突）。
+# **单一来源**：app/oper_types.py。本文件不得再保留本地副本——12-04 映射冲突的根源
+# 就是三份副本（oper_types / 本文件 / admin.js）。原在此处的本地赋值已被下一行
+# import 覆盖（死代码，改它不会有任何效果），已删除。
 from app.oper_types import ALERTED_OPER_TYPES, OPER_TYPE_NAMES  # noqa: E402
 
 _LEVEL_WEIGHT = {"high": 3, "mid": 2, "low": 1}
