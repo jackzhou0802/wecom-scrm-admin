@@ -31,6 +31,7 @@ from app.routers import (
     customers,
     dashboard,
     data_quality,  # V1.05 FR-DQ-001：数据质量监控页（/api/v1/wecom/data-quality/*）
+    exports,  # feat/async-export-center：异步导出任务中心（/api/v1/wecom/exports/*）
     groups,
     moments,
     msg_tasks,
@@ -98,6 +99,16 @@ async def _lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         logger.exception("启动期崩溃恢复失败（不阻塞服务启动）")
 
+    # 异步导出中心（feat/async-export-center）：进程重启后残留 running/pending 的
+    # 导出任务置 failed（否则前端永远显示「执行中」）；清理任务在调度器就绪后注册
+    try:
+        from app.exports import engine as _export_engine
+
+        with SessionLocal() as db:
+            _export_engine.recover_crashed(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("导出任务启动期恢复失败（不阻塞服务启动）")
+
     msg_poller.start()
     moment_poller.start()  # moment（T04 接线）：朋友圈回执两阶段轮询 + 定时对账
     scheduler = AsyncIOScheduler(timezone="Asia/Shanghai")
@@ -108,6 +119,10 @@ async def _lifespan(app: FastAPI):
     register_kpi_snapshot_job(scheduler)  # feat/v1-dashboard-audit：每日固化全司 KPI 时序快照
     # register_report_subscription_job(scheduler)  # 报表订阅停用（用户裁决 2026-12-02「不加定时发送邮件」）
     # register_chatarchive_job(scheduler)  # 会话存档停用：不再注册每 5 分钟拉取任务
+    try:
+        _export_engine.register_cleanup_job(scheduler)  # 导出文件过期清理（每日 03:30）
+    except Exception:  # noqa: BLE001
+        logger.exception("导出清理任务注册失败（不阻塞服务启动）")
     scheduler.start()
     _scheduler_mod.SCHEDULER = scheduler  # 定时任务管理页读 next_run_time
     logger.info(
@@ -184,6 +199,7 @@ def create_app() -> FastAPI:
     app.include_router(wecom_callback.router)      # W10 T4：回调接收（无登录鉴权，验签+解密）
     app.include_router(wecom_callback.events_router)  # W10 T4：事件查询/重放（admin）
     app.include_router(customers.router)
+    app.include_router(exports.router)  # feat/async-export-center：异步导出任务中心
     app.include_router(tags.router)
     app.include_router(groups.router)
     app.include_router(msg_tasks.router)

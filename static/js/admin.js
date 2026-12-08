@@ -198,6 +198,9 @@ var MODULES = {
     { page: "users", name: "用户管理", perm: "system:user:read" },
     { page: "roles", name: "角色权限配置", perm: "system:role:read" },
     { page: "audit", name: "操作审计", perm: "system:audit:read" },
+    // 导出日志：菜单对全员可见（人人都有导出），**权限收口在后端**——
+    // 无 wecom:export:log 者只看本人记录（前端按 scoped_all 提示），不靠隐藏菜单做安全
+    { page: "exportlog", name: "导出日志" },
     { page: "dbconfig", name: "数据库连接", perm: "system:dbconfig:read" },
     // { page: "reports", name: "报表订阅", perm: "wecom:report:manage" }, // 报表订阅停用（用户裁决 2026-12-02「不加定时发送邮件」，恢复时取消注释）
     { page: "events", name: "客户变更事件", perm: "system:dbconfig:read" }
@@ -508,6 +511,7 @@ function onPageShown(page){
   if(page === "users"){ loadRoleOptions(); loadUsers(); }
   if(page === "roles"){ loadRoleCatalog(); loadRoles(); }
   if(page === "audit"){ loadAudit(); }  /* V1.0 操作审计台账 */
+  if(page === "exportlog"){ exlogEnter(); }else{ if(typeof exlogLeave === "function") exlogLeave(); }  /* 导出日志（feat/export-log-and-perf） */
   if(page === "reports"){ loadReports(); }  /* V1.2-3 FR-REPORT-001：报表订阅 */
   if(page === "dbconfig"){ loadDbConfigs(); }
   if(page === "events"){ loadEvents(); }
@@ -888,9 +892,18 @@ function bulkClear(selMap, prefix, tbodyId){
   Array.prototype.forEach.call($(tbodyId).querySelectorAll("input[type=checkbox]"), function(cb){ cb.checked = false; });
   bulkSync(prefix, selMap, [], "");
 }
+/* 批量导出所选（2026-12-08）：勾选行在页面内存里，前端拼 CSV 仅适用于小批量。
+   加 2000 行硬上限保护——超限引导改用「导出筛选结果」（走后端异步任务），
+   禁止前端处理大批量数据（需求硬约束）。 */
+var BULK_EXPORT_MAX = 2000;
 function bulkExportSel(selMap, filename, headers, pick){
   var keys = Object.keys(selMap);
   if(!keys.length){ showMsg("请先勾选要导出的行", "error"); return; }
+  if(keys.length > BULK_EXPORT_MAX){
+    showMsg("已选 " + keys.length + " 行，超过前端导出上限 " + BULK_EXPORT_MAX
+      + " 行；请改用「导出筛选结果」（后台生成，不占页面内存）", "error");
+    return;
+  }
   _downloadCsv(filename, headers, keys.map(function(k){ return pick(selMap[k]); }));
   showMsg("已导出 " + keys.length + " 条所选记录");
 }
@@ -995,31 +1008,13 @@ function custFilterQuery(){
   if(d2) q += "&add_time_end=" + d2;
   return q;
 }
-/* 按当前筛选导出全量（12-03）：循环分页拉取（后端单页上限 100），大结果集先确认 */
-$("btn-cust-export-filter").onclick = async function(){
-  var btn = this;
-  btn.disabled = true;
-  showMsg("正在导出客户列表…");
-  try{
-    var q = custFilterQuery();
-    var first = await api("GET", CUST_API + "?page=1&page_size=100" + q);
-    var total = first.total || 0;
-    if(!total){ showMsg("当前筛选条件下无可导出的客户", "error"); return; }
-    if(total > 20000 && !confirm("当前筛选共 " + total + " 条客户，导出可能耗时较长且生成较大文件，是否继续？")) return;
-    var all = first.items || [];
-    var pages = Math.ceil(total / 100);
-    for(var p = 2; p <= pages; p++){
-      var d = await api("GET", CUST_API + "?page=" + p + "&page_size=100" + q);
-      all = all.concat(d.items || []);
-      if(p % 20 === 0) showMsg("正在导出客户列表… " + all.length + " / " + total);
-    }
-    _downloadCsv("客户_筛选结果_" + _csvDateTag() + ".csv", CUST_EXPORT_HEADERS, all.map(custExportPick));
-    showMsg("已导出 " + all.length + " 条客户（共 " + total + " 条）");
-  }catch(e){
-    showMsg("导出失败：" + e.message, "error");
-  }finally{
-    btn.disabled = false;
-  }
+/* 按当前筛选导出全量（2026-12-08 改造）：**前端只提交筛选条件**，数据查询/加工/CSV 生成
+   全部由后端异步任务完成（app/exports），前端轮询进度后下载。
+   改造前此处是「循环分页拉取（每页 100）+ 内存 concat + 前端拼 CSV」——62 万客户需
+   6200 次串行请求且全量驻留浏览器内存，页面必然卡死。 */
+$("btn-cust-export-filter").onclick = function(){
+  if(typeof exportCustomersByFilter === "function") return exportCustomersByFilter();
+  showMsg("导出模块未加载，请刷新页面", "error");
 };
 /* 批量导出所选（前端 CSV，脱敏口径与列表展示一致；后端无批量端点，不做摆设按钮） */
 $("btn-cust-export-sel").onclick = function(){
@@ -6105,7 +6100,9 @@ async function fillSlossMemberOptions(){
   }catch(e){ _slossMembersLoaded = false; }
 }
 
-/* —— CSV 导出（当前排序全量，循环拉页；BOM 兼容 Excel 中文） —— */
+/* —— CSV 导出（2026-12-08 改造）：门店看板三张表改为提交后端异步任务，
+   前端只传筛选条件（exportStoreBoard）。_downloadCsv 仅保留给「导出所选」这类
+   小批量（当前页勾选行）场景——它不产生大批量数据，无需走后端。 —— */
 function _downloadCsv(name, headers, rows){
   var escCell = function(c){
     var s = (c === null || c === undefined) ? "" : String(c);
@@ -6123,63 +6120,8 @@ function _downloadCsv(name, headers, rows){
   document.body.removeChild(a);
 }
 async function storeExportCsv(kind){
-  if(curStoreDeptId == null || _storeCsvBuilding) return;
-  _storeCsvBuilding = true;
-  try{
-    var storeName = ($("store-an-title").textContent || "门店").split(" · ")[0];
-    var rangeTag = (storeRange && storeRange.start ? storeRange.start + "~" + storeRange.end : "all");
-    var headers, rows = [], page = 1, total = 0;
-    while(true){
-      var url;
-      if(kind === "rank"){
-        url = STAT_API + "/member-rank?page=" + page + "&page_size=100"
-          + "&order_by=" + storeRank.order + "&order_dir=" + storeRank.dir
-          + "&store_dept_id=" + curStoreDeptId + _storeRangeQuery();
-      } else if(kind === "owner"){
-        url = STAT_API + "/group-owner-rank?page=" + page + "&page_size=100"
-          + "&order_by=" + storeOwner.order
-          + "&store_dept_id=" + curStoreDeptId + _storeRangeQuery();
-      } else {
-        url = STAT_API + "/loss-detail?page=" + page + "&page_size=100"
-          + "&store_dept_id=" + curStoreDeptId
-          + ((storeRange && storeRange.start) ? "&loss_date_start=" + storeRange.start + "&loss_date_end=" + storeRange.end : "")
-          + storeLossFilterQuery();
-      }
-      var data = await api("GET", url);
-      total = data.total || 0;
-      (data.items || []).forEach(function(r){
-        if(kind === "rank"){
-          rows.push([r.member_name || r.member_userid, r.member_userid, r.new_contact_cnt,
-            r.negative_feedback_cnt, r.chat_cnt, r.message_cnt,
-            r.reply_percentage != null ? r.reply_percentage + "%" : "",
-            r.avg_reply_time != null ? r.avg_reply_time : ""]);
-        } else if(kind === "owner"){
-          rows.push([r.owner_name || r.owner_userid, r.owner_userid, r.new_chat_cnt, r.chat_total,
-            r.new_member_cnt, r.msg_total, r.active_chat_cnt]);
-        } else {
-          rows.push([r.customer_name || "未命名客户", r.external_userid,
-            r.member_name || r.member_userid, r.member_userid,
-            r.loss_type || "", r.match_detail || "",
-            r.loss_date || "", r.follow_state || "", r.add_time || ""]);
-        }
-      });
-      if(page * 100 >= total || !(data.items || []).length) break;
-      page++;
-    }
-    if(!rows.length) { showMsg("该区间暂无数据可导出", "error"); return; }
-    var heads = {
-      rank: ["成员", "userid", "新增客户", "删除/拉黑", "聊天总数", "消息总数", "回复率", "平均回复时长(秒)"],
-      owner: ["群主", "userid", "新增群数", "群总数", "新增群人数", "消息数", "有消息群"],
-      loss: ["客户名", "external_userid", "跟进成员", "跟进成员userid", "解除原因", "判定依据", "解除时间", "跟进状态", "添加时间"]
-    }[kind];
-    var names = { rank: "成员排行", owner: "群主排行", loss: "客户流失明细" }[kind];
-    _downloadCsv(storeName + "_" + names + "_" + rangeTag + ".csv", heads, rows);
-    showMsg("已导出 " + rows.length + " 条", "success");
-  }catch(e){
-    showMsg("导出失败：" + esc(e.message), "error");
-  } finally {
-    _storeCsvBuilding = false;
-  }
+  if(typeof exportStoreBoard === "function") return exportStoreBoard(kind);
+  showMsg("导出模块未加载，请刷新页面", "error");
 }
 
 /* ---------- 看板事件 ---------- */
@@ -8263,40 +8205,11 @@ function operDetailGo(d){
   loadOperDetail();
 }
 
-/* —— 明细 CSV 导出（复用门店页分页循环口径，上限 5000 行） —— */
+/* —— 明细 CSV 导出（2026-12-08 改造）：提交后端异步任务（exportOperLog），
+   改造前是前端循环分页（上限 5000 行）+ 前端拼 CSV。 —— */
 async function operExportCsv(){
-  if(_operCsvBuilding) return;
-  _operCsvBuilding = true;
-  try{
-    var rows = [], page = 1, total = 0;
-    while(page <= 50){
-      var data = await api("GET", OPERLOG_API + "/detail?page=" + page + "&page_size=100"
-        + _operRangeQuery() + _operStoreQuery() + _operDetailFilterQuery());
-      total = data.total || 0;
-      (data.items || []).forEach(function(r){
-        rows.push([String(r.oper_time).slice(0, 19), r.member_name || "", r.userid,
-          r.store_name || "", r.dept_names || "", operTypeLabel(r.oper_type), String(r.payload || "")]);
-      });
-      if(page * 100 >= total || !(data.items || []).length) break;
-      page++;
-    }
-    var header = ["操作时间", "成员姓名", "成员userid", "所属门店", "部门", "操作类型", "记录详情"];
-    var csv = "\uFEFF" + header.join(",") + "\n" + rows.map(function(r){
-      return r.map(function(c){ return '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"'; }).join(",");
-    }).join("\n");
-    var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    var range = operRange || operRangeFromMode();
-    a.download = "操作明细_" + (range && range.start ? range.start + "~" + range.end : "all") + ".csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
-    showMsg("已导出 " + rows.length + " 条（上限 5000）", "success");
-  }catch(e){
-    showMsg("导出失败：" + e.message, "error");
-  }finally{
-    _operCsvBuilding = false;
-  }
+  if(typeof exportOperLog === "function") return exportOperLog();
+  showMsg("导出模块未加载，请刷新页面", "error");
 }
 
 /* —— 同步昨日（POST /sync/oper-log，默认 T-1；需 wecom:sync:trigger 权限） —— */
@@ -8565,46 +8478,11 @@ function renderMsdBoard(data, range){
   }, loadMomentDaily);
 }
 
-/* 明细 CSV 导出（分页循环，上限 5000 行，BOM 兼容 Excel 中文） */
+/* 明细 CSV 导出（2026-12-08 改造）：提交后端异步任务（exportMomentStoreDaily），
+   改造前是前端循环分页（上限 5000 行）+ 前端拼 CSV。 */
 async function msdExportCsv(){
-  if(msdState.csvBusy) return;
-  msdState.csvBusy = true;
-  try{
-    var rows = [], page = 1, total = 0;
-    while(page <= 50){
-      var data = await api("GET", MSD_API + "?" + msdRangeQuery()
-        + "&page=" + page + "&page_size=100");
-      total = data.total || 0;
-      (data.items || []).forEach(function(it){
-        rows.push([String(it.stat_date), it.store_name || ("#" + it.store_dept_id),
-          it.personal_cnt || 0, it.corp_cnt || 0, it.sender_cnt || 0,
-          it.visible_cnt || 0, it.corp_visible || 0, it.personal_visible || 0,
-          it.delivered_cnt || 0, it.undelivered_cnt || 0,
-          it.visible_cnt > 0 ? it.deliver_rate + "%" : "",
-          it.comment_cnt || 0, it.like_cnt || 0,
-          (it.alert_rules || []).join("、")]);
-      });
-      if(page * 100 >= total || !(data.items || []).length) break;
-      page++;
-    }
-    var header = ["数据日期", "门店", "个人发表", "企业发表(曝光)", "发表员工", "可见", "企业可见",
-      "个人可见", "送达", "未送达", "送达率%", "评论", "点赞", "命中预警"];
-    var csv = "\uFEFF" + header.join(",") + "\n" + rows.map(function(r){
-      return r.map(function(c){ return '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"'; }).join(",");
-    }).join("\n");
-    var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    var r = msdRangeFromMode();
-    a.download = "朋友圈门店日报_" + r.start + "~" + r.end + ".csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
-    showMsg("已导出 " + rows.length + " 行（上限 5000）", "success");
-  }catch(e){
-    showMsg("导出失败：" + e.message, "error");
-  }finally{
-    msdState.csvBusy = false;
-  }
+  if(typeof exportMomentStoreDaily === "function") return exportMomentStoreDaily();
+  showMsg("导出模块未加载，请刷新页面", "error");
 }
 
 /* 手动补拉昨日（幂等覆盖，完成后刷新看板；无朋友圈创建权限的角色隐藏按钮，避免必 403） */
@@ -8766,72 +8644,16 @@ function _xlsEsc(s){
   return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function downloadXls(headers, rows, filename){
-  var xml = '<?xml version="1.0" encoding="UTF-8"?>'
-    + '<?mso-application progid="Excel.Sheet"?>'
-    + '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" '
-    + 'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
-    + '<Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>'
-    + '<Worksheet ss:Name="Sheet1"><Table>';
-  xml += "<Row>" + headers.map(function(h){
-    return '<Cell ss:StyleID="h"><Data ss:Type="String">' + _xlsEsc(h) + "</Data></Cell>";
-  }).join("") + "</Row>";
-  rows.forEach(function(r){
-    xml += "<Row>" + r.map(function(c){
-      var num = Number(c);
-      var isNum = (c !== "" && c != null && !isNaN(num) && isFinite(num));
-      return '<Cell><Data ss:Type="' + (isNum ? "Number" : "String") + '">'
-        + _xlsEsc(isNum ? num : c) + "</Data></Cell>";
-    }).join("") + "</Row>";
-  });
-  xml += "</Table></Worksheet></Workbook>";
-  var blob = new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" });
-  var a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
+/* downloadXls 已于 2026-12-08 移除（流失明细导出改走后端异步任务，前端不再拼 Excel XML）。
+   _xlsEsc 保留供其它模块可能的转义复用；如确认无引用可一并删除。 */
 
+/* ==================== 流失明细导出（2026-12-08 改造） ====================
+   改造前 lossExportExcel：前端循环分页（上限 1 万行）+ 前端拼 Excel 2003 XML + Blob 下载。
+   现改为提交后端异步任务（exportLossDetail → startExport('loss_detail')），
+   前端不碰任何明细数据；上限由后端 SCRM_EXPORT_MAX_ROWS 统一管控。 */
 async function lossExportExcel(){
-  var btn = $("btn-loss-export");
-  if(!btn || btn.disabled) return;
-  btn.disabled = true;
-  var EXPORT_MAX = 10000, PAGE_SIZE = 100;
-  try{
-    var rows = [], page = 1, total = 0;
-    while(page <= EXPORT_MAX / PAGE_SIZE){
-      var data = await api("GET", STAT_API + "/loss-detail?page=" + page
-        + "&page_size=" + PAGE_SIZE + _lossDetailQuery());
-      total = data.total || 0;
-      (data.items || []).forEach(function(r){
-        rows.push([
-          r.customer_name || "未命名客户",
-          r.external_userid,
-          r.member_name || r.member_userid,
-          r.store_name || "",
-          r.loss_type || "",
-          r.match_detail || "",
-          fmtTime(r.loss_date),
-          r.follow_state || "",
-          fmtTime(r.add_time)
-        ]);
-      });
-      if(page * PAGE_SIZE >= total || !(data.items || []).length) break;
-      page++;
-    }
-    if(!rows.length){ showMsg("当前筛选无数据可导出", "error"); return; }
-    var headers = ["客户", "external_userid", "跟进成员", "所属门店", "流失类型", "判定依据", "流失日期", "跟进状态", "添加时间"];
-    var d1 = $("stat-loss-start").value, d2 = $("stat-loss-end").value;
-    var tag = (d1 && d2) ? d1 + "~" + d2 : (d1 || d2 ? (d1 || d2) : "全部");
-    downloadXls(headers, rows, "客户流失明细_" + tag + ".xls");
-    showMsg("已导出 " + rows.length + " 条（共 " + total + " 条"
-      + (total > rows.length ? "，超出 1 万行已截断，请缩小筛选范围" : "") + "）", "success");
-  }catch(e){
-    showMsg("导出失败：" + e.message, "error");
-  }finally{
-    btn.disabled = false;
-  }
+  if(typeof exportLossDetail === "function") return exportLossDetail();
+  showMsg("导出模块未加载，请刷新页面", "error");
 }
 $("btn-loss-export").onclick = function(){ lossExportExcel(); };
 
