@@ -15,7 +15,7 @@
      页面：① 组织权限→部门与门店 ② 系统管理→企微接入配置 ③ 系统管理→同步任务管理
      原生 JS + fetch，零依赖；UTF-8
      ============================================================ -->
-<link rel="stylesheet" href="css/admin.css?v=20261207e">
+<link rel="stylesheet" href="css/admin.css?v=20261208a">
 </head>
 <body>
 
@@ -53,6 +53,9 @@
     <div id="topbar">
       <span class="crumb" id="crumb">首页 / <b>组织权限 / 部门与门店</b></span>
       <div class="top-right">
+        <button class="btn" id="btn-export-center" onclick="openExportPanel()" title="查看导出任务进度并下载">
+          <svg class="ico"><use href="#i-doc"/></svg>导出任务
+        </button>
         <span class="tag primary" id="tb-role">…</span>
         <span class="avatar" id="tb-avatar">A</span>
         <span class="uname" id="tb-username">…</span>
@@ -2842,7 +2845,31 @@
 
 <div id="msgwrap"></div>
 
-<script src="js/admin.js?v=20261207f"></script>
+<!-- 异步导出任务中心（feat/async-export-center，2026-12-08）：
+     前端只提交筛选条件，数据查询/加工/文件生成全在后端异步执行，此处仅展示
+     待导出范围、状态、进度与下载入口。 -->
+<div class="mask" id="m-export-center">
+  <div class="modal w720" role="dialog" aria-modal="true" aria-labelledby="ex-m-title">
+    <div class="m-hd">
+      <span id="ex-m-title">导出任务</span>
+      <button class="btn tbtn-link" onclick="closeModal('m-export-center')" aria-label="关闭">关闭</button>
+    </div>
+    <div class="m-bd">
+      <div class="alert info" style="margin-bottom:12px">
+        <svg class="ico"><use href="#i-info"/></svg>
+        导出在后台执行，页面可继续使用；完成后在此下载。文件保留 24 小时后自动清理。
+      </div>
+      <div id="export-list-body"><div class="empty">加载中…</div></div>
+    </div>
+    <div class="m-ft">
+      <button class="btn" onclick="refreshExportList()">刷新</button>
+      <button class="btn btn-primary" onclick="closeModal('m-export-center')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/admin.js?v=20261208a"></script>
+<script src="js/export-center.js?v=20261208a"></script>
 <script src="js/config-page.js?v=20261124c"></script>
 <script src="js/alert-board.js?v=20261207e"></script>
 </body>

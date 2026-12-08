@@ -290,6 +290,50 @@ def list_customers(
     db: Session = Depends(get_db),
 ) -> schemas.CustomerListResponse:
     scope = get_visible_scope(login, db)
+    stmt, narrow_set = build_customer_query(
+        db, scope,
+        keyword=keyword, follow_userid=follow_userid, store_dept_id=store_dept_id,
+        tag_id=tag_id, follow_state=follow_state, add_way=add_way,
+        add_time_start=add_time_start, add_time_end=add_time_end, status=status,
+    )
+    if stmt is None:
+        # 门店 id 不存在 → 恒空（与改造前 early-return 同语义）
+        return schemas.CustomerListResponse(total=0, page=page, page_size=page_size, items=[])
+
+    # 计数先行：count 只需过滤后的行数，排序/分页仅挂取页查询（W4 P1）
+    total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0
+
+    # 取页：按最早跟进添加时间 desc（PRD C-01），空值置尾，稳定排序兜底 id desc
+    # （两段式实现，见 _fetch_customer_page；门店 / 跟进成员筛选走窄集取页）
+    rows = _fetch_customer_page(db, stmt, page, page_size, narrow_set=narrow_set)
+    items = _build_customer_items(db, rows, scope)
+    return schemas.CustomerListResponse(total=total, page=page, page_size=page_size, items=items)
+
+
+def build_customer_query(
+    db: Session,
+    scope: VisibleScope,
+    *,
+    keyword: Optional[str] = None,
+    follow_userid: Optional[str] = None,
+    store_dept_id: Optional[int] = None,
+    tag_id: Optional[str] = None,
+    follow_state: Optional[str] = None,
+    add_way: Optional[int] = None,
+    add_time_start: Optional[date] = None,
+    add_time_end: Optional[date] = None,
+    status: Optional[int] = None,
+) -> tuple[Optional[Select], Optional[Select]]:
+    """构造客户筛选查询（列表分页与异步导出**共用同一套口径**，单一事实来源）。
+
+    返回 ``(stmt, narrow_set)``：
+    - stmt：已带行级可见域 + 全部筛选条件的 ``select(WeComCustomer)``，**不含排序/分页**
+    - narrow_set：门店 / 跟进成员筛选的客户 id 子查询（供窄集取页优化）；无则 None
+    - 门店 id 不存在时返回 ``(None, None)``，调用方按恒空处理
+
+    抽函数原因（feat/async-export-center，2026-12-08）：导出必须与列表**逐条同口径**，
+    若导出另写一份筛选拼装，两边迟早漂移（历史上 add_way 白名单、门店上溯都踩过）。
+    """
     stmt = _scoped_stmt(scope)
     if status is not None:
         stmt = stmt.where(WeComCustomer.status == status)
@@ -342,7 +386,7 @@ def list_customers(
     if store_dept_id is not None:
         store_dept = db.get(WeComDepartment, store_dept_id)
         if store_dept is None:
-            return schemas.CustomerListResponse(total=0, page=page, page_size=page_size, items=[])
+            return None, None
         closure = _store_subtree_ids(db, store_dept.id)
         # 半连接而非相关 EXISTS：相关 EXISTS 经优化器对全部客户逐行探测，线上取页 3.4s
         # （2026-12-01）；IN 子查询与外层无关联，走 idx_cf_member_status_customer 物化，count 实测持平
@@ -376,15 +420,8 @@ def list_customers(
             cond = and_(cond, WeComCustomerFollow.add_time <= datetime.combine(add_time_end, time.max))
         stmt = stmt.where(exists().where(cond))
 
-    # 计数先行：count 只需过滤后的行数，排序/分页仅挂取页查询（W4 P1）
-    total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar() or 0
-
-    # 取页：按最早跟进添加时间 desc（PRD C-01），空值置尾，稳定排序兜底 id desc
-    # （两段式实现，见 _fetch_customer_page；门店 / 跟进成员筛选走窄集取页）
     narrow_set = store_set if store_set is not None else follow_set
-    rows = _fetch_customer_page(db, stmt, page, page_size, narrow_set=narrow_set)
-    items = _build_customer_items(db, rows, scope)
-    return schemas.CustomerListResponse(total=total, page=page, page_size=page_size, items=items)
+    return stmt, narrow_set
 
 
 def _fetch_customer_page(

@@ -1,0 +1,359 @@
+# -*- coding: utf-8 -*-
+"""异步导出任务中心 API（feat/async-export-center，2026-12-08，前缀 /api/v1/wecom/exports）。
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| /types | GET | 可用导出类型 + 中文名 + 所需权限（前端按权限隐藏按钮） |
+| /preview | POST | 预览待导出数据范围（总行数 + 是否超上限），**不落任务** |
+| / | POST | 提交导出任务（立即返回 task_id，后台异步执行） |
+| / | GET | 我的导出任务列表（最近 N 条，含进度） |
+| /{task_id} | GET | 单任务进度（前端轮询） |
+| /{task_id}/download | GET | 下载已完成的文件（流式，不驻留内存） |
+| /{task_id} | DELETE | 删除任务记录 + 清理文件 |
+
+设计约束（对应需求）：
+- 前端**只传筛选条件**，不碰任何明细数据；数据整理/加工/文件生成全在后端线程池
+- 提交即返回，前端不阻塞；进度经 GET /{id} 轮询（也可用已有 SSE 习惯，但轮询足够）
+- 失败有明确提示：任务 status=failed + error_msg，前端直接展示
+- 行级数据权限：提交时按当前登录态算一次范围；**执行时按 user_id 重新解析**，
+  权限被回收立即生效（引擎内二次校验权限点）
+- 下载鉴权：仅任务提交人本人可下载（防任务 id 被猜测导致越权下载他人导出文件）
+"""
+import logging
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.audit import log_access
+from app.data_scope import get_visible_scope
+from app.db import get_db
+from app.exports import engine
+from app.models import WeComExportTask
+from app.rbac import LoginUser, require_auth
+
+logger = logging.getLogger("wecom.export.api")
+
+router = APIRouter(prefix="/api/v1/wecom/exports", tags=["异步导出"])
+
+
+# ---------------------------------------------------------------------------
+# 请求/响应模型
+# ---------------------------------------------------------------------------
+class ExportSubmitRequest(BaseModel):
+    """提交/预览导出任务：只带筛选条件，**禁止携带任何明细数据**。"""
+
+    export_type: str = Field(..., min_length=1, max_length=32, description="导出类型编码")
+    params: Dict[str, Any] = Field(default_factory=dict, description="筛选条件（与对应列表接口同名字段）")
+
+
+class ExportTaskItem(BaseModel):
+    id: int
+    export_type: str
+    export_label: str = ""
+    status: str = Field(description="pending / running / success / failed / expired")
+    total: int = 0
+    processed: int = 0
+    progress: int = Field(default=0, description="进度百分比 0-100")
+    file_name: Optional[str] = None
+    file_size: int = 0
+    error_msg: Optional[str] = None
+    params: Dict[str, Any] = Field(default_factory=dict)
+    create_time: Optional[datetime] = None
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    expire_time: Optional[datetime] = None
+    downloadable: bool = Field(default=False, description="文件是否可下载（success 且未过期）")
+
+
+class ExportTaskListResponse(BaseModel):
+    total: int = 0
+    items: List[ExportTaskItem] = Field(default_factory=list)
+
+
+class ExportPreviewResponse(BaseModel):
+    export_type: str
+    export_label: str
+    total: int = Field(description="待导出行数")
+    max_rows: int = Field(description="单次导出上限")
+    exceeded: bool = Field(default=False, description="是否超过上限（true 时前端应提示缩小范围）")
+    headers: List[str] = Field(default_factory=list, description="导出列（前端展示范围用）")
+
+
+class ExportTypeItem(BaseModel):
+    export_type: str
+    label: str
+    perm: str
+    allowed: bool = Field(description="当前登录用户是否有权使用该导出类型")
+
+
+# ---------------------------------------------------------------------------
+# 内部工具
+# ---------------------------------------------------------------------------
+def _exporter_or_400(export_type: str):
+    exporter = engine.get_exporter(export_type)
+    if exporter is None:
+        raise HTTPException(status_code=400, detail=f"不支持的导出类型：{export_type}")
+    return exporter
+
+
+def _perm_or_403(login: LoginUser, exporter) -> None:
+    if exporter.perm not in login.perms:
+        raise HTTPException(status_code=403, detail="无该数据的导出权限，请联系管理员")
+
+
+def _to_item(task: WeComExportTask) -> ExportTaskItem:
+    exporter = engine.get_exporter(task.export_type)
+    total = int(task.total or 0)
+    processed = int(task.processed or 0)
+    progress = 100 if task.status == "success" else (
+        min(99, int(processed * 100 / total)) if total > 0 else 0
+    )
+    return ExportTaskItem(
+        id=task.id,
+        export_type=task.export_type,
+        export_label=exporter.label if exporter else task.export_type,
+        status=task.status,
+        total=total,
+        processed=processed,
+        progress=progress,
+        file_name=task.file_name,
+        file_size=int(task.file_size or 0),
+        error_msg=task.error_msg,
+        params=engine.loads_params(task.params),
+        create_time=task.create_time,
+        start_time=task.start_time,
+        end_time=task.end_time,
+        expire_time=task.expire_time,
+        downloadable=bool(task.status == "success" and task.file_path),
+    )
+
+
+def _own_task_or_404(db: Session, task_id: int, login: LoginUser) -> WeComExportTask:
+    """取任务并校验归属：仅提交人本人可访问（防任务 id 猜测越权）。"""
+    task = db.get(WeComExportTask, task_id)
+    if task is None or task.deleted == 1 or task.user_id != login.user_id:
+        # 不区分「不存在」与「非本人」，统一 404 防探测
+        raise HTTPException(status_code=404, detail="导出任务不存在")
+    return task
+
+
+# ---------------------------------------------------------------------------
+# GET /types 可用导出类型
+# ---------------------------------------------------------------------------
+@router.get("/types", response_model=List[ExportTypeItem], summary="可用导出类型（按权限）")
+def list_export_types(
+    login: LoginUser = Depends(require_auth),
+) -> List[ExportTypeItem]:
+    return [
+        ExportTypeItem(
+            export_type=e.export_type,
+            label=e.label,
+            perm=e.perm,
+            allowed=(e.perm in login.perms),
+        )
+        for e in engine.EXPORTERS.values()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# POST /preview 预览待导出范围
+# ---------------------------------------------------------------------------
+@router.post("/preview", response_model=ExportPreviewResponse, summary="预览待导出数据范围")
+def preview_export(
+    body: ExportSubmitRequest,
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ExportPreviewResponse:
+    """统计待导出行数（前端展示「本次将导出 N 条」），不落任务、不生成文件。
+
+    大结果集的 count 也是一次聚合查询，路由内同步执行（带索引，几百毫秒级）。
+    """
+    exporter = _exporter_or_400(body.export_type)
+    _perm_or_403(login, exporter)
+    scope = get_visible_scope(login, db)
+    try:
+        total = int(exporter.count(db, scope, body.params or {}) or 0)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("导出范围预览失败 type=%s", body.export_type)
+        raise HTTPException(status_code=500, detail=f"统计待导出数据量失败：{type(exc).__name__}")
+    return ExportPreviewResponse(
+        export_type=exporter.export_type,
+        export_label=exporter.label,
+        total=total,
+        max_rows=engine.MAX_ROWS,
+        exceeded=total > engine.MAX_ROWS,
+        headers=list(exporter.headers),
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST / 提交导出任务
+# ---------------------------------------------------------------------------
+@router.post("", response_model=ExportTaskItem, summary="提交导出任务（异步执行）")
+def submit_export(
+    body: ExportSubmitRequest,
+    request: Request,
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ExportTaskItem:
+    """提交导出任务：立即返回任务 id，查询/加工/文件生成在后台线程池异步完成。
+
+    - 权限点 + 行级可见域在提交时校验一次，执行时引擎再按 user_id 重新解析一次
+    - 队列已满（并发闸门）→ 429，前端提示稍后重试
+    - 导出动作落审计（action=export，与审计台账导出同口径）
+    """
+    exporter = _exporter_or_400(body.export_type)
+    _perm_or_403(login, exporter)
+    if engine.pending_count() >= engine.MAX_PENDING:
+        raise HTTPException(
+            status_code=429,
+            detail="导出任务队列已满，请等待当前导出完成后重试",
+        )
+    scope = get_visible_scope(login, db)
+    params = body.params or {}
+    try:
+        total = int(exporter.count(db, scope, params) or 0)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("导出提交计数失败 type=%s", body.export_type)
+        raise HTTPException(status_code=500, detail=f"统计待导出数据量失败：{type(exc).__name__}")
+    if total > engine.MAX_ROWS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"待导出 {total} 行超过单次上限 {engine.MAX_ROWS} 行，请缩小筛选范围",
+        )
+
+    task = engine.create_task(
+        db,
+        user_id=login.user_id,
+        username=login.username,
+        export_type=exporter.export_type,
+        params=params,
+        total=total,
+    )
+    db.commit()
+    db.refresh(task)
+    task_id = task.id
+
+    log_access(
+        request, login, "export", exporter.export_type,
+        scope=f"task_id={task_id}; rows={total}",
+        remark=f"提交异步导出任务：{exporter.label}",
+    )
+
+    if not engine.submit(task_id):
+        # 投递失败（线程池已关闭等）：任务落 failed，前端立即看到失败提示
+        task.status = "failed"
+        task.error_msg = "导出任务投递失败，请稍后重试"
+        task.end_time = datetime.now()
+        db.commit()
+        db.refresh(task)
+    return _to_item(task)
+
+
+# ---------------------------------------------------------------------------
+# GET / 我的任务列表
+# ---------------------------------------------------------------------------
+@router.get("", response_model=ExportTaskListResponse, summary="我的导出任务列表")
+def list_my_exports(
+    limit: int = Query(default=20, ge=1, le=100, description="返回最近 N 条"),
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ExportTaskListResponse:
+    rows = db.execute(
+        select(WeComExportTask)
+        .where(
+            WeComExportTask.user_id == login.user_id,
+            WeComExportTask.deleted == 0,
+        )
+        .order_by(WeComExportTask.id.desc())
+        .limit(limit)
+    ).scalars().all()
+    return ExportTaskListResponse(total=len(rows), items=[_to_item(t) for t in rows])
+
+
+# ---------------------------------------------------------------------------
+# GET /{task_id} 任务进度
+# ---------------------------------------------------------------------------
+@router.get("/{task_id}", response_model=ExportTaskItem, summary="导出任务进度")
+def get_export_task(
+    task_id: int,
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> ExportTaskItem:
+    """单任务进度（前端轮询此端点刷新进度条）。仅任务提交人可查。"""
+    return _to_item(_own_task_or_404(db, task_id, login))
+
+
+# ---------------------------------------------------------------------------
+# GET /{task_id}/download 下载
+# ---------------------------------------------------------------------------
+@router.get("/{task_id}/download", summary="下载导出文件（流式）")
+def download_export(
+    task_id: int,
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """下载已完成的导出文件。
+
+    - 仅提交人本人可下载（防任务 id 猜测导致越权下载他人数据）
+    - FileResponse 走文件流，62 万行 CSV（数百 MB）也不占应用内存
+    - 文件名含中文 → RFC 5987 编码（filename*），避免 latin-1 编码报错
+    """
+    task = _own_task_or_404(db, task_id, login)
+    if task.status != "success" or not task.file_path:
+        if task.status == "failed":
+            raise HTTPException(status_code=409, detail=task.error_msg or "导出失败，请重新提交")
+        if task.status == "expired":
+            raise HTTPException(status_code=410, detail="导出文件已过期清理，请重新导出")
+        raise HTTPException(status_code=409, detail="导出尚未完成，请稍后刷新")
+    from pathlib import Path
+
+    path = Path(task.file_path)
+    if not path.exists():
+        # 文件被手工清理但任务仍是 success → 纠正状态，避免前端一直显示可下载
+        task.status = "expired"
+        task.file_path = None
+        db.commit()
+        raise HTTPException(status_code=410, detail="导出文件已不存在，请重新导出")
+
+    filename = task.file_name or path.name
+    encoded = quote(filename)
+    return FileResponse(
+        path=str(path),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded}",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# DELETE /{task_id} 删除任务
+# ---------------------------------------------------------------------------
+@router.delete("/{task_id}", summary="删除导出任务（清理文件）")
+def delete_export(
+    task_id: int,
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    """逻辑删除任务记录并清理磁盘文件（running 任务删除不影响后台执行，产物仍会被清理）。"""
+    task = _own_task_or_404(db, task_id, login)
+    if task.file_path:
+        from pathlib import Path
+
+        engine._cleanup_file(Path(task.file_path))
+    task.deleted = 1
+    task.file_path = None
+    db.commit()
+    return {"deleted": True, "id": task_id}

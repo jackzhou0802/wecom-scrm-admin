@@ -2377,3 +2377,70 @@ class WeComReportSubscription(Base):
         DateTime, nullable=False, server_default=NOW, onupdate=func.now(), comment="记录更新时间"
     )
     deleted: Mapped[int] = mapped_column(nullable=False, default=0, comment="逻辑删除 0/1")
+
+
+# ---------------------------------------------------------------------------
+# 异步导出任务中心（feat/async-export-center，2026-12-08）
+# ---------------------------------------------------------------------------
+class WeComExportTask(Base):
+    """导出任务表：一行 = 一次「前端提交筛选条件 → 后端异步加工 → 生成文件」的导出。
+
+    背景：改造前全部导出走「前端循环分页拉取（每页 100）+ 前端内存 concat +
+    前端拼 CSV/Excel + Blob 下载」，客户 62 万行需 6200 次串行请求且全量驻留
+    浏览器内存，页面必然卡死。本表把「整理/加工/文件生成」整体搬到后端异步执行，
+    前端只提交参数、轮询进度、点击下载。
+
+    状态机：pending → running → success / failed
+      - pending  已入队，等待执行槽位（并发闸门 SCRM_EXPORT_MAX_CONCURRENT）
+      - running  执行中（processed 随游标分批推进）
+      - success  文件已落盘，可下载（file_path 非空）
+      - failed   异常/取消，error_msg 存原因（脱敏），前端展示失败提示
+      - expired  文件已被过期清理（默认 24h），仍可看历史记录但不可下载
+
+    安全口径：
+    - params 只存**筛选条件**，绝不存任何客户明细；即使任务失败/过期，库里也无数据泄露面
+    - 行级可见域**不落库快照**：后台执行时按 user_id 重新解析（app/data_scope），
+      权限被回收后任务立即按新可见域执行，杜绝「提交后越权导出」
+    - 文件落本地磁盘（SCRM_EXPORT_DIR），下载走 FileResponse 流式响应，不驻留内存
+    """
+
+    __tablename__ = "wecom_export_task"
+    __table_args__ = (
+        Index("idx_export_user_time", "user_id", "create_time"),
+        Index("idx_export_status", "status"),
+        Index("idx_export_expire", "expire_time"),
+        {"comment": "异步导出任务（前端只传筛选条件，后端加工并生成文件）"},
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, comment="提交人 system_user.id")
+    username: Mapped[str] = mapped_column(String(64), nullable=False, comment="提交人用户名快照")
+    export_type: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+        comment="导出类型：customers 客户 / loss_detail 流失明细 / member_rank 成员排行 / "
+                "group_owner_rank 群主排行 / oper_log 操作明细 / moment_store_daily 朋友圈门店日报",
+    )
+    params: Mapped[str] = mapped_column(Text, nullable=False, default="{}", comment="筛选条件 JSON（不含任何明细数据）")
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending",
+        comment="pending 待执行 / running 执行中 / success 完成 / failed 失败 / expired 文件已过期清理",
+    )
+    total: Mapped[int] = mapped_column(nullable=False, default=0, comment="待导出总行数（提交时预估，执行中可修正）")
+    processed: Mapped[int] = mapped_column(nullable=False, default=0, comment="已处理行数（进度 = processed/total）")
+    file_path: Mapped[str | None] = mapped_column(String(512), nullable=True, comment="落盘文件绝对路径（成功才有）")
+    file_name: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="下载文件名（含中文，Content-Disposition 用）")
+    file_size: Mapped[int] = mapped_column(nullable=False, default=0, comment="文件字节数")
+    error_msg: Mapped[str | None] = mapped_column(String(255), nullable=True, comment="失败原因（脱敏，供前端提示）")
+    start_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="开始执行时间")
+    end_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="终态时间")
+    expire_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="文件过期时间（默认生成后 24h）")
+
+    creator: Mapped[str] = mapped_column(String(64), nullable=False, default="admin", comment="创建人")
+    create_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=NOW, comment="提交时间"
+    )
+    updater: Mapped[str] = mapped_column(String(64), nullable=False, default="admin", comment="更新人")
+    update_time: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=NOW, onupdate=func.now(), comment="更新时间"
+    )
+    deleted: Mapped[int] = mapped_column(nullable=False, default=0, comment="逻辑删除 0/1")

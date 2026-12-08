@@ -1,0 +1,520 @@
+# -*- coding: utf-8 -*-
+"""异步导出引擎（feat/async-export-center，2026-12-08）。
+
+职责：把「查询 → 加工 → 文件生成」整体搬到后端异步执行，前端只提交筛选条件、
+轮询进度、点击下载。彻底消除改造前「前端循环分页拉取 + 内存 concat + 前端拼
+CSV/Excel + Blob 下载」导致的页面卡顿/卡死。
+
+架构要点：
+1. **任务表持久化**（wecom_export_task）：进程重启/崩溃后任务不丢，进度可查。
+2. **线程池执行**：导出是同步 DB 密集型，用独立 ThreadPoolExecutor 跑，
+   不占用 FastAPI 事件循环（否则一个 62 万行导出会拖死全站响应）。
+3. **游标分批（keyset）**：按主键游标推进，禁止 OFFSET 深翻页
+   （62 万行 OFFSET 60 万会让 MySQL 扫全表，导出越跑越慢直至超时）。
+4. **流式写盘**：CSV 逐批 write，不在内存里攒全量行。
+5. **进度回写**：每批更新 processed，前端轮询即得进度条。
+6. **行级可见域重新解析**：按 user_id 重新计算 scope，**不落库快照**——
+   权限被回收后任务立即按新可见域执行，杜绝「提交后越权导出」。
+7. **并发闸门**：同时最多 N 个导出（env SCRM_EXPORT_MAX_CONCURRENT，默认 2），
+   超出的排队（pending），防止多人导出把 DB 打满。
+8. **失败留痕**：异常写 error_msg（脱敏），前端展示失败提示。
+
+扩展方式：新增导出类型只需在 EXPORTERS 注册一个 Exporter（实现
+``count`` + ``iter_batches`` + ``headers`` + ``filename``），并在
+app/routers/exports.py 的权限映射里登记权限点。
+"""
+import csv
+import io
+import logging
+import os
+import threading
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session
+
+from app.db import SessionLocal
+from app.models import WeComExportTask
+
+logger = logging.getLogger("wecom.export")
+
+# ---------------------------------------------------------------------------
+# 配置（env 可调）
+# ---------------------------------------------------------------------------
+# 导出文件根目录：默认 <项目根>/var/exports；生产建议挂独立数据盘
+EXPORT_DIR = Path(
+    os.getenv("SCRM_EXPORT_DIR", str(Path(__file__).resolve().parent.parent / "var" / "exports"))
+)
+# 同时执行的任务数上限（超出排队）；导出是 DB 密集型，不宜并发太多
+MAX_CONCURRENT = max(1, int(os.getenv("SCRM_EXPORT_MAX_CONCURRENT", "2") or 2))
+# 单批取数行数：太小则往返多、太大则单批内存高且进度跳变粗
+BATCH_SIZE = max(100, int(os.getenv("SCRM_EXPORT_BATCH_SIZE", "2000") or 2000))
+# 单任务最大导出行数（防误操作拖死库；超出即失败并提示缩小范围）
+MAX_ROWS = max(1000, int(os.getenv("SCRM_EXPORT_MAX_ROWS", "2000000") or 2000000))
+# 文件保留时长（小时）：过期后清理磁盘并置 expired，仍可看历史记录
+TTL_HOURS = max(1, int(os.getenv("SCRM_EXPORT_TTL_HOURS", "24") or 24))
+# 进度回写间隔（每 N 批写一次库，降低写放大；末批必写）
+PROGRESS_EVERY_BATCHES = max(1, int(os.getenv("SCRM_EXPORT_PROGRESS_EVERY", "1") or 1))
+
+# 线程池：独立于 asyncio 默认 executor，避免导出挤占其它同步任务
+_EXECUTOR = ThreadPoolExecutor(max_workers=MAX_CONCURRENT, thread_name_prefix="export")
+# 入队闸门：已提交未完成的任务数上限（防刷爆磁盘/线程池队列）
+MAX_PENDING = max(MAX_CONCURRENT, int(os.getenv("SCRM_EXPORT_MAX_PENDING", "10") or 10))
+_PENDING_LOCK = threading.Lock()
+_PENDING_COUNT = 0
+
+
+# ---------------------------------------------------------------------------
+# 导出器定义
+# ---------------------------------------------------------------------------
+@dataclass
+class Exporter:
+    """一个导出类型的后端实现契约。
+
+    - ``export_type``：类型编码（与 wecom_export_task.export_type 一致）
+    - ``label``：中文名（前端展示 / 文件名）
+    - ``headers``：CSV 表头
+    - ``filename(params)``：生成下载文件名（含扩展名）
+    - ``count(db, scope, params)``：预估总行数（提交时算，用于展示范围）
+    - ``iter_batches(db, scope, params, batch_size)``：游标分批产出
+      ``List[List[str]]``（已加工成字符串单元格），**必须按主键游标推进**
+    - ``perm``：所需权限点（路由层校验；引擎内二次校验防绕过）
+    """
+
+    export_type: str
+    label: str
+    headers: List[str]
+    filename: Callable[[Dict[str, Any]], str]
+    count: Callable[[Session, Any, Dict[str, Any]], int]
+    iter_batches: Callable[[Session, Any, Dict[str, Any], int], Iterator[List[List[str]]]]
+    perm: str
+
+
+EXPORTERS: Dict[str, Exporter] = {}
+
+
+def register(exporter: Exporter) -> Exporter:
+    """注册导出器（模块导入时调用；重复注册同 type 视为编程错误）。"""
+    if exporter.export_type in EXPORTERS:
+        raise RuntimeError(f"导出类型重复注册：{exporter.export_type}")
+    EXPORTERS[exporter.export_type] = exporter
+    return exporter
+
+
+def get_exporter(export_type: str) -> Optional[Exporter]:
+    return EXPORTERS.get(export_type)
+
+
+# ---------------------------------------------------------------------------
+# CSV 工具
+# ---------------------------------------------------------------------------
+def _csv_safe(value: Any) -> str:
+    """单元格转字符串（None → 空串；不做 CSV 转义，交给 csv.writer）。"""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, date):
+        return value.strftime("%Y-%m-%d")
+    return str(value)
+
+
+def fmt_time(value: Any) -> str:
+    """时间格式化（对齐前端 fmtTime 口径：空 → 空串）。"""
+    if not value:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, date):
+        return value.strftime("%Y-%m-%d")
+    return str(value)[:19]
+
+
+def mask_euid(euid: Optional[str]) -> str:
+    """external_userid 脱敏（与前端 maskEuid 完全同口径：前 4 + **** + 后 4）。
+
+    导出文件会落盘并被下载，必须与列表展示同样脱敏，不得输出明文。
+    """
+    if not euid:
+        return "—"
+    return euid[:4] + "****" + euid[-4:] if len(euid) > 12 else euid
+
+
+# 前端 ADD_WAY_LABEL / FOLLOW_STATE_LABEL 的后端镜像（口径必须一致，改一处两边同改）
+ADD_WAY_LABEL = {
+    1: "扫码添加", 2: "搜索手机号添加", 3: "名片分享",
+    4: "从群聊添加", 5: "手机通讯录", 6: "管理员分配",
+}
+FOLLOW_STATE_LABEL = {0: "正常", 1: "待继承", 2: "已继承", 3: "已离任"}
+
+
+def add_way_label(v: Any) -> str:
+    if v is None or v == "":
+        return "—"
+    return ADD_WAY_LABEL.get(v, f"来源 {v}")
+
+
+def follow_state_label(v: Any) -> str:
+    if v is None or v == "":
+        return "—"
+    return FOLLOW_STATE_LABEL.get(v, f"状态 {v}")
+
+
+# ---------------------------------------------------------------------------
+# 任务生命周期
+# ---------------------------------------------------------------------------
+def _ensure_dir() -> None:
+    EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def pending_count() -> int:
+    with _PENDING_LOCK:
+        return _PENDING_COUNT
+
+
+def _acquire_slot() -> bool:
+    global _PENDING_COUNT
+    with _PENDING_LOCK:
+        if _PENDING_COUNT >= MAX_PENDING:
+            return False
+        _PENDING_COUNT += 1
+        return True
+
+
+def _release_slot() -> None:
+    global _PENDING_COUNT
+    with _PENDING_LOCK:
+        _PENDING_COUNT = max(0, _PENDING_COUNT - 1)
+
+
+def create_task(
+    db: Session,
+    *,
+    user_id: int,
+    username: str,
+    export_type: str,
+    params: Dict[str, Any],
+    total: int,
+) -> WeComExportTask:
+    """落一条 pending 任务（调用方负责 commit 并触发 submit）。"""
+    task = WeComExportTask(
+        user_id=user_id,
+        username=username[:64],
+        export_type=export_type,
+        params=_dumps_params(params),
+        status="pending",
+        total=int(total or 0),
+        processed=0,
+        creator=username[:64],
+        updater=username[:64],
+    )
+    db.add(task)
+    db.flush()
+    return task
+
+
+def _dumps_params(params: Dict[str, Any]) -> str:
+    import json
+
+    def _default(o: Any) -> str:
+        if isinstance(o, (datetime, date)):
+            return o.isoformat()
+        return str(o)
+
+    return json.dumps(params or {}, ensure_ascii=False, default=_default)
+
+
+def loads_params(raw: Optional[str]) -> Dict[str, Any]:
+    import json
+
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def submit(task_id: int) -> bool:
+    """把任务投递到导出线程池。返回 False 表示队列已满（调用方应拒绝提交）。"""
+    if not _acquire_slot():
+        return False
+    try:
+        _EXECUTOR.submit(_run_task, task_id)
+        return True
+    except Exception:  # noqa: BLE001  投递失败必须归还槽位，否则永久泄漏
+        _release_slot()
+        logger.exception("导出任务投递失败 task_id=%s", task_id)
+        return False
+
+
+def _resolve_scope(db: Session, user_id: int):
+    """按 user_id 重新解析登录态与可见域（**不落库快照**，权限回收即时生效）。
+
+    复用 rbac.require_auth 的同一套解析逻辑（role_service.resolve_login_grants），
+    保证导出与页面查询的权限口径完全一致。
+    """
+    from app import role_service
+    from app.data_scope import get_visible_scope
+    from app.models import SystemUser
+    from app.rbac import LoginUser
+
+    user = db.get(SystemUser, user_id)
+    if user is None or user.status != 1 or user.deleted == 1:
+        raise PermissionError("账号不可用，导出已中止")
+    bundle, effective_level = role_service.resolve_login_grants(db, user)
+    login = LoginUser(
+        user_id=user.id,
+        username=user.username,
+        role=user.role,
+        role_name=bundle.name,
+        data_scope=effective_level,
+        data_scope_override=(user.data_scope_override or "ROLE"),
+        perms=bundle.perms if bundle.active else frozenset(),
+        wecom_userid=user.wecom_userid,
+        dept_scope=user.dept_scope,
+    )
+    return login, get_visible_scope(login, db)
+
+
+def _run_task(task_id: int) -> None:
+    """线程池内执行：查询 → 加工 → 流式写盘 → 回写进度/终态。
+
+    任何异常都落到 error_msg（脱敏），绝不静默吞掉——前端要能展示失败提示。
+    """
+    try:
+        _ensure_dir()
+        with SessionLocal() as db:
+            task = db.get(WeComExportTask, task_id)
+            if task is None or task.deleted == 1:
+                logger.warning("导出任务不存在或已删除 task_id=%s", task_id)
+                return
+            if task.status not in ("pending", "running"):
+                logger.info("导出任务已终态，跳过 task_id=%s status=%s", task_id, task.status)
+                return
+            exporter = get_exporter(task.export_type)
+            if exporter is None:
+                _fail(db, task, f"未知的导出类型：{task.export_type}")
+                return
+
+            task.status = "running"
+            task.start_time = datetime.now()
+            task.error_msg = None
+            db.commit()
+
+            params = loads_params(task.params)
+            try:
+                login, scope = _resolve_scope(db, task.user_id)
+            except PermissionError as exc:
+                _fail(db, task, str(exc))
+                return
+            # 权限点二次校验（防提交后权限被回收 / 防绕过路由层直投任务）
+            if exporter.perm not in login.perms:
+                _fail(db, task, "导出权限已被回收，任务中止")
+                return
+
+            # 精确总数（提交时的预估可能因数据变动偏差；这里以执行时为准）
+            try:
+                total = int(exporter.count(db, scope, params) or 0)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("导出计数失败 task_id=%s", task_id)
+                _fail(db, task, f"统计待导出数据量失败：{_brief(exc)}")
+                return
+            if total > MAX_ROWS:
+                _fail(db, task, f"待导出 {total} 行超过上限 {MAX_ROWS} 行，请缩小筛选范围")
+                return
+            task.total = total
+            db.commit()
+
+            tmp_path = EXPORT_DIR / f"export_{task_id}_{datetime.now():%Y%m%d%H%M%S}.csv.tmp"
+            final_name = exporter.filename(params)
+            final_path = EXPORT_DIR / f"export_{task_id}_{datetime.now():%Y%m%d%H%M%S}.csv"
+
+            processed = 0
+            batch_no = 0
+            try:
+                with open(tmp_path, "w", encoding="utf-8-sig", newline="") as fh:
+                    writer = csv.writer(fh)
+                    writer.writerow(exporter.headers)
+                    for batch in exporter.iter_batches(db, scope, params, BATCH_SIZE):
+                        batch_no += 1
+                        if not batch:
+                            continue
+                        for row in batch:
+                            writer.writerow(row)
+                        processed += len(batch)
+                        if batch_no % PROGRESS_EVERY_BATCHES == 0:
+                            task.processed = processed
+                            db.commit()
+                        if processed > MAX_ROWS:
+                            raise RuntimeError(
+                                f"实际导出行数超过上限 {MAX_ROWS}，已中止（请缩小筛选范围）"
+                            )
+                os.replace(tmp_path, final_path)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("导出执行失败 task_id=%s", task_id)
+                _cleanup_file(tmp_path)
+                _cleanup_file(final_path)
+                _fail(db, task, f"导出失败：{_brief(exc)}")
+                return
+
+            task.processed = processed
+            task.total = processed  # 以实际落盘行数为准，进度收敛到 100%
+            task.file_path = str(final_path)
+            task.file_name = final_name
+            task.file_size = final_path.stat().st_size if final_path.exists() else 0
+            task.status = "success"
+            task.end_time = datetime.now()
+            task.expire_time = datetime.now() + timedelta(hours=TTL_HOURS)
+            db.commit()
+            logger.info(
+                "导出完成 task_id=%s type=%s rows=%s size=%s",
+                task_id, task.export_type, processed, task.file_size,
+            )
+    except Exception as exc:  # noqa: BLE001  兜底：绝不让线程池吞掉异常
+        logger.exception("导出任务整体异常 task_id=%s", task_id)
+        try:
+            with SessionLocal() as db:
+                task = db.get(WeComExportTask, task_id)
+                if task is not None and task.status in ("pending", "running"):
+                    _fail(db, task, f"导出异常：{_brief(exc)}")
+        except Exception:  # noqa: BLE001
+            logger.exception("导出任务失败态回写也失败 task_id=%s", task_id)
+    finally:
+        _release_slot()
+
+
+def _fail(db: Session, task: WeComExportTask, message: str) -> None:
+    """落失败终态（error_msg 截断脱敏）。"""
+    task.status = "failed"
+    task.error_msg = (message or "导出失败")[:255]
+    task.end_time = datetime.now()
+    db.commit()
+
+
+def _brief(exc: Exception) -> str:
+    """异常摘要（只留类型 + 消息首行，不带堆栈/连接串等敏感信息）。"""
+    msg = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+    name = type(exc).__name__
+    text = f"{name}: {msg}" if msg else name
+    return text[:180]
+
+
+def _cleanup_file(path: Optional[Path]) -> None:
+    if path is None:
+        return
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        logger.warning("清理导出临时文件失败：%s", path.name)
+
+
+# ---------------------------------------------------------------------------
+# 过期清理 / 崩溃恢复
+# ---------------------------------------------------------------------------
+def cleanup_expired(db: Session, now: Optional[datetime] = None) -> int:
+    """清理过期文件并置 expired（保留任务记录供前端展示历史）。返回清理条数。"""
+    now = now or datetime.now()
+    rows = db.execute(
+        select(WeComExportTask).where(
+            WeComExportTask.status == "success",
+            WeComExportTask.expire_time.is_not(None),
+            WeComExportTask.expire_time <= now,
+            WeComExportTask.deleted == 0,
+        )
+    ).scalars().all()
+    cleaned = 0
+    for task in rows:
+        if task.file_path:
+            _cleanup_file(Path(task.file_path))
+        task.status = "expired"
+        task.file_path = None
+        cleaned += 1
+    if cleaned:
+        db.commit()
+        logger.info("导出文件过期清理：%s 条", cleaned)
+    return cleaned
+
+
+def recover_crashed(db: Session) -> int:
+    """启动期恢复：进程重启后残留 running/pending 的任务置 failed。
+
+    与同步任务 recover_crashed_tasks 同口径——否则前端会永远看到「执行中」。
+    """
+    rows = db.execute(
+        select(WeComExportTask).where(
+            WeComExportTask.status.in_(("running", "pending")),
+            WeComExportTask.deleted == 0,
+        )
+    ).scalars().all()
+    for task in rows:
+        task.status = "failed"
+        task.error_msg = "服务重启导致导出中断，请重新提交"
+        task.end_time = datetime.now()
+    if rows:
+        db.commit()
+        logger.warning("启动期恢复：%s 个中断的导出任务已置 failed", len(rows))
+    return len(rows)
+
+
+def register_cleanup_job(scheduler) -> None:
+    """注册导出文件过期清理定时任务（每日 03:30，避开同步任务高峰）。"""
+    try:
+        scheduler.remove_job("export_cleanup")
+    except Exception:  # noqa: BLE001  首次注册无此 job
+        pass
+
+    def _run() -> None:
+        try:
+            with SessionLocal() as db:
+                cleanup_expired(db)
+        except Exception:  # noqa: BLE001
+            logger.exception("导出文件过期清理失败")
+
+    scheduler.add_job(
+        _run, trigger="cron", hour=3, minute=30,
+        id="export_cleanup", name="导出文件过期清理（每日 03:30）",
+    )
+
+
+# ---------------------------------------------------------------------------
+# 游标分批工具（导出器共用）
+# ---------------------------------------------------------------------------
+def keyset_batches(
+    db: Session,
+    stmt: Select,
+    *,
+    id_column,
+    batch_size: int,
+    order_desc: bool = True,
+) -> Iterator[List[Any]]:
+    """按主键游标分批取 ORM 行（禁止 OFFSET 深翻页）。
+
+    62 万行导出若用 OFFSET，MySQL 需扫过并丢弃前 N 行，单批耗时随进度线性劣化，
+    整体呈 O(n²)。游标（``WHERE id < last_id ORDER BY id DESC LIMIT n``）走主键
+    索引，每批恒定毫秒级。
+
+    - stmt：已带全部筛选条件的 ``select(Model)``，**不含排序/分页**
+    - id_column：游标列（一般是模型主键）
+    - order_desc：True 倒序（默认，与列表「最新在前」观感一致）
+    """
+    last_id: Optional[int] = None
+    while True:
+        q = stmt
+        if last_id is not None:
+            q = q.where(id_column < last_id if order_desc else id_column > last_id)
+        q = q.order_by(id_column.desc() if order_desc else id_column.asc()).limit(batch_size)
+        rows = list(db.execute(q).scalars().all())
+        if not rows:
+            break
+        yield rows
+        last_id = rows[-1].id
+        if len(rows) < batch_size:
+            break
