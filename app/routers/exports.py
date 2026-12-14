@@ -24,7 +24,7 @@ from datetime import date, datetime, time
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -33,9 +33,15 @@ from sqlalchemy.orm import Session
 from app.audit import log_access
 from app.data_scope import get_visible_scope
 from app.db import get_db
-from app.exports import engine
-from app.models import WeComExportTask
-from app.rbac import PERM_EXPORT_LOG_READ, LoginUser, require_auth
+from app.exports import engine, ticket as ticket_mod
+from app.models import SystemUser, WeComExportTask
+from app.rbac import (
+    PERM_EXPORT_LOG_READ,
+    LoginUser,
+    authenticate,
+    build_login_user,
+    require_auth,
+)
 
 logger = logging.getLogger("wecom.export.api")
 
@@ -215,6 +221,17 @@ def _own_task_or_404(db: Session, task_id: int, login: LoginUser) -> WeComExport
         # 不区分「不存在」与「非本人」，统一 404 防探测
         raise HTTPException(status_code=404, detail="导出任务不存在")
     return task
+
+
+def _assert_downloadable(db: Session, task: WeComExportTask) -> None:
+    """校验任务可下载：非 success / 无产物 → 409/410（换票与下载共用同一口径）。"""
+    if task.status == "success" and task.file_path:
+        return
+    if task.status == "failed":
+        raise HTTPException(status_code=409, detail=task.error_msg or "导出失败，请重新提交")
+    if task.status == "expired":
+        raise HTTPException(status_code=410, detail="导出文件已过期清理，请重新导出")
+    raise HTTPException(status_code=409, detail="导出尚未完成，请稍后刷新")
 
 
 def _client_ip(request: Request) -> Optional[str]:
@@ -491,27 +508,73 @@ def get_export_task(
 
 
 # ---------------------------------------------------------------------------
+# POST /{task_id}/download-ticket 换下载票据
+# ---------------------------------------------------------------------------
+@router.post("/{task_id}/download-ticket", summary="换取一次性下载票据（免 Authorization 头）")
+def create_download_ticket(
+    task_id: int,
+    login: LoginUser = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    """签发一次性、短效、绑定「本人 + 本任务」的下载票据。
+
+    为什么需要：下载入口是浏览器原生导航（``<a href target=_blank>``），导航请求
+    **不会带 Authorization 头**，而会话 token 只在 sessionStorage → 直接点下载
+    必然 401（2026-12-14 线上缺陷）。前端先带 Bearer 调本端点换票，再把票据放
+    query 走原生下载，浏览器流式落盘、不占应用内存。
+
+    票据默认 60 秒有效、一次性消费、绑定 task_id+user_id；校验通过后仍走
+    ``_own_task_or_404`` 做归属校验，不放大任何权限。
+    """
+    task = _own_task_or_404(db, task_id, login)
+    _assert_downloadable(db, task)
+    t = ticket_mod.issue(login.user_id, task_id)
+    return {
+        "ticket": t,
+        "url": f"/api/v1/wecom/exports/{task_id}/download?ticket={t}",
+        "expires_in": ticket_mod.TICKET_TTL_SECONDS,
+    }
+
+
+# ---------------------------------------------------------------------------
 # GET /{task_id}/download 下载
 # ---------------------------------------------------------------------------
 @router.get("/{task_id}/download", summary="下载导出文件（流式）")
 def download_export(
     task_id: int,
-    login: LoginUser = Depends(require_auth),
+    ticket: Optional[str] = Query(
+        default=None,
+        description="一次性下载票据（浏览器原生下载用）；不带则需 Authorization: Bearer",
+    ),
+    authorization: Optional[str] = Header(default=None, description="Bearer 不透明 token"),
     db: Session = Depends(get_db),
 ) -> FileResponse:
     """下载已完成的导出文件。
 
+    两种凭证二选一：
+    - ``?ticket=``：前端换票后走浏览器原生下载（导航请求无法带 Authorization 头）；
+    - ``Authorization: Bearer``：脚本 / 端到端测试直连（原有行为不变）。
+
+    共同约束：
     - 仅提交人本人可下载（防任务 id 猜测导致越权下载他人数据）
     - FileResponse 走文件流，62 万行 CSV（数百 MB）也不占应用内存
     - 文件名含中文 → RFC 5987 编码（filename*），避免 latin-1 编码报错
     """
+    if ticket:
+        try:
+            uid = ticket_mod.verify(ticket, task_id)
+        except ticket_mod.TicketError as exc:
+            # 票据问题一律 403 + 统一文案：不区分「过期/已用/签名错」，避免被用来探测
+            raise HTTPException(status_code=403, detail="下载凭证无效或已过期，请重新点击下载") from exc
+        user = db.get(SystemUser, uid)
+        if user is None or user.status != 1 or user.deleted == 1:
+            raise HTTPException(status_code=401, detail="账号不可用，请联系管理员")
+        login = build_login_user(db, user)
+    else:
+        login = authenticate(db, authorization)  # 401 语义与 require_auth 完全一致
+
     task = _own_task_or_404(db, task_id, login)
-    if task.status != "success" or not task.file_path:
-        if task.status == "failed":
-            raise HTTPException(status_code=409, detail=task.error_msg or "导出失败，请重新提交")
-        if task.status == "expired":
-            raise HTTPException(status_code=410, detail="导出文件已过期清理，请重新导出")
-        raise HTTPException(status_code=409, detail="导出尚未完成，请稍后刷新")
+    _assert_downloadable(db, task)
     from pathlib import Path
 
     path = Path(task.file_path)

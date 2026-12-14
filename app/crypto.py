@@ -196,3 +196,17 @@ def blind_index(value: str | None) -> str | None:
         return None
     derived = hmac.new(_cached_kek(), _BLIND_INDEX_INFO, hashlib.sha256).digest()
     return hmac.new(derived, value.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def derive_key(info: bytes) -> bytes:
+    """从 KEK 派生用途隔离的子密钥：HMAC-SHA256(KEK, info)。
+
+    用途：短效签名类场景（如导出下载票据）需要一把与信封加密、盲索引都互不
+    可互换的密钥。用 info 做域分隔，避免同一 KEK 在不同用途间被重放/串用。
+
+    - 不改 KEK、不落库、不进日志；进程内缓存 KEK，派生开销可忽略
+    - info 必须带版本前缀（如 b"scrm:export-download-ticket:v1"），升级口径时换 info
+    """
+    if not info:
+        raise ValueError("派生信息 info 不能为空")
+    return hmac.new(_cached_kek(), info, hashlib.sha256).digest()

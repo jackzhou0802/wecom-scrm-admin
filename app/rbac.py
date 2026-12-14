@@ -372,20 +372,39 @@ def _parse_bearer(authorization: Optional[str]) -> Optional[str]:
     return parts[1].strip()
 
 
-async def require_auth(
-    request: Request,
-    db: Session = Depends(get_db),
-    authorization: Optional[str] = Header(default=None, description="Bearer 不透明 token"),
-) -> LoginUser:
-    """会话校验依赖：注入 LoginUser；未登录/过期/吊销 → 401。
+def build_login_user(db: Session, user: SystemUser, session_id: int = 0,
+                     session_expires_at: Optional[datetime] = None) -> LoginUser:
+    """由库内用户构造 LoginUser（权限/有效档位每次请求现算，不缓存）。
 
-    - token 仅在内存比对（库内为 SHA-256 摘要），绝不落日志
-    - 剩余不足半程 TTL 时滑动续期（评估报告 §2.3.1）
-    - 权限点与有效配置档位经 role_service 取库内角色数据（每次请求重新计算，会话里不存权限，
-      改角色/账号数据范围后下一个请求即生效）
+    供两处复用：
+    - ``authenticate``：Bearer 会话校验通过后；
+    - 导出下载票据：票据已绑定 user_id，无需会话即可还原同一身份口径。
     """
-    from app import role_service  # 延迟导入，避免循环依赖（项目惯例，见 app/db.py 对 crypto 的处理）
+    from app import role_service  # 延迟导入，避免循环依赖（项目惯例）
 
+    bundle, effective_level = role_service.resolve_login_grants(db, user)
+    return LoginUser(
+        user_id=user.id,
+        username=user.username,
+        role=user.role,
+        role_name=bundle.name,
+        data_scope=effective_level,                       # 有效配置档位，data_scope 据此计算
+        data_scope_override=(user.data_scope_override or "ROLE"),
+        perms=bundle.perms if bundle.active else frozenset(),
+        session_id=session_id,
+        session_expires_at=session_expires_at,
+        wecom_userid=user.wecom_userid,
+        dept_scope=user.dept_scope,
+    )
+
+
+def authenticate(db: Session, authorization: Optional[str]) -> LoginUser:
+    """同步版会话校验（require_auth 的实现体）：未登录/过期/吊销 → 401。
+
+    抽成同步函数的原因：个别端点需要在「Bearer 头」与「其它凭证（如导出下载票据）」
+    之间二选一，无法用 Depends(require_auth) 表达（票据场景不能带 Authorization 头）。
+    require_auth 仍保持原签名与行为，只是转调本函数。
+    """
     token = _parse_bearer(authorization)
     if token is None:
         raise HTTPException(status_code=401, detail="未登录或凭证缺失，请先登录")
@@ -403,20 +422,23 @@ async def require_auth(
         session.expires_at = now + timedelta(seconds=SESSION_TTL_SECONDS)
         db.add(session)
         db.commit()
-    bundle, effective_level = role_service.resolve_login_grants(db, user)
-    return LoginUser(
-        user_id=user.id,
-        username=user.username,
-        role=user.role,
-        role_name=bundle.name,
-        data_scope=effective_level,                       # 有效配置档位，data_scope 据此计算
-        data_scope_override=(user.data_scope_override or "ROLE"),
-        perms=bundle.perms if bundle.active else frozenset(),
-        session_id=session.id,
-        session_expires_at=session.expires_at,
-        wecom_userid=user.wecom_userid,
-        dept_scope=user.dept_scope,
-    )
+    return build_login_user(db, user, session_id=session.id,
+                            session_expires_at=session.expires_at)
+
+
+async def require_auth(
+    request: Request,
+    db: Session = Depends(get_db),
+    authorization: Optional[str] = Header(default=None, description="Bearer 不透明 token"),
+) -> LoginUser:
+    """会话校验依赖：注入 LoginUser；未登录/过期/吊销 → 401。
+
+    - token 仅在内存比对（库内为 SHA-256 摘要），绝不落日志
+    - 剩余不足半程 TTL 时滑动续期（评估报告 §2.3.1）
+    - 权限点与有效配置档位经 role_service 取库内角色数据（每次请求重新计算，会话里不存权限，
+      改角色/账号数据范围后下一个请求即生效）
+    """
+    return authenticate(db, authorization)
 
 
 def require_perm(perm: str):

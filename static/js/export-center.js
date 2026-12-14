@@ -75,6 +75,27 @@ async function startExport(exportType, params, opts){
   }
 }
 
+/* ---------- 下载：先换一次性票据，再走浏览器原生下载 ----------
+   为什么不能直接 <a href="/download">：会话 token 在 sessionStorage、只经
+   Authorization 头发送，而浏览器导航请求不带自定义头 → 必然 401。
+   票据 60s 有效、一次性、绑定「本人 + 本任务」；下载仍由浏览器流式落盘，
+   不把文件读进前端内存（43 万行 / 74MB 也不会卡页面）。 */
+async function exportDownload(taskId){
+  try{
+    var r = await api("POST", EXPORT_API + "/" + taskId + "/download-ticket", {});
+    if(!r || !r.url){ showMsg("下载失败：未取得下载凭证", "error"); return; }
+    var a = document.createElement("a");
+    a.href = r.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }catch(e){
+    showMsg("下载失败：" + (e && e.message ? e.message : "未知错误"), "error");
+  }
+}
+
 /* ---------- 轮询 ---------- */
 function pollExportTask(taskId){
   if(__exportPoll[taskId]) return;
@@ -141,8 +162,9 @@ function renderExportRowHtml(t){
   var prog = Math.max(0, Math.min(100, Number(t.progress || 0)));
   var action = "";
   if(t.status === "success" && t.downloadable){
-    action = '<a class="btn btn-primary" href="' + EXPORT_API + "/" + t.id
-      + '/download" target="_blank" rel="noopener">下载</a>';
+    /* 下载必须先换票据：浏览器原生导航（target=_blank）不会带 Authorization 头，
+       直接链 /download 必然 401（2026-12-14 线上缺陷）。见 exportDownload()。 */
+    action = '<button class="btn btn-primary" onclick="exportDownload(' + t.id + ')">下载</button>';
   }else if(t.status === "failed" || t.status === "expired"){
     action = '<span class="cell-sub">' + esc(t.status === "failed" ? (t.error_msg || "导出失败") : "文件已过期，请重新导出") + "</span>";
   }else{

@@ -9,6 +9,26 @@
 var EXLOG_API = "/api/v1/wecom/exports";
 var exlogState = { page: 1, pageSize: 20, total: 0, timer: null, poll: {}, typesLoaded: false };
 
+/* ---------- 下载：先换一次性票据，再走浏览器原生下载 ----------
+   与导出中心同口径：会话 token 只经 Authorization 头发送，浏览器导航请求不带
+   自定义头 → 直接链 /download 必然 401（2026-12-14 线上缺陷）。
+   票据 60s 有效、一次性、绑定「本人 + 本任务」，下载由浏览器流式落盘。 */
+async function exlogDownload(taskId){
+  try{
+    var r = await api("POST", EXLOG_API + "/" + taskId + "/download-ticket", {});
+    if(!r || !r.url){ showMsg("下载失败：未取得下载凭证", "error"); return; }
+    var a = document.createElement("a");
+    a.href = r.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }catch(e){
+    showMsg("下载失败：" + (e && e.message ? e.message : "未知错误"), "error");
+  }
+}
+
 /* ---------- 格式化 ---------- */
 function exlogDur(ms){
   if(ms == null) return "—";
@@ -111,8 +131,8 @@ function renderExportLogRows(items){
       : (t.result_summary ? esc(t.result_summary) : '<span class="cell-sub">—</span>');
     var act = "";
     if(t.status === "success" && t.downloadable){
-      act = '<a class="btn btn-primary" href="' + EXLOG_API + "/" + t.id
-        + '/download" target="_blank" rel="noopener">下载</a>';
+      /* 必须先换票据：浏览器原生导航不带 Authorization 头，直接链 /download 必然 401 */
+      act = '<button class="btn btn-primary" onclick="exlogDownload(' + t.id + ')">下载</button>';
     }else if(t.status === "failed"){
       act = '<span class="cell-sub">—</span>';
     }else if(t.status === "expired"){
